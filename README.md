@@ -19,6 +19,8 @@ API as the official CAME Connect web app and turns the thermostat into a proper
   within a second or two; polling is only a safety net.
 - **The controls the device has** — operating mode, season, antifreeze, sensor
   offset, hysteresis and the winter/summer comfort levels, all as entities.
+- **The weekly program** — a schedule sensor plus `set_schedule` /
+  `set_day_profile` services, and a circular 24 hour card to paint it.
 - **No CAME app needed** — once set up, everything is driven from Home
   Assistant and its automations.
 
@@ -37,14 +39,16 @@ API as the official CAME Connect web app and turns the thermostat into a proper
   and options.
 - [Entities and usage](docs/entities.md) — what every entity does, how the
   climate entity behaves, automation examples.
+- [The schedule card](docs/schedule-card.md) — the circular weekly-program card:
+  install, configure, paint a day.
 - [Troubleshooting](docs/troubleshooting.md) — setup errors, live updates,
   duplicated entities.
 - [Internal docs](docs/internal/architecture.md) — architecture, the reverse
-  engineered API, build and tests.
+  engineered API, the Android app teardown, build and tests.
 
 ## Status
 
-v1.0.0, verified against a live TH/550. The API is private and undocumented, so
+v1.1.0, verified against a live TH/550. The API is private and undocumented, so
 CAME can change it at any time; the [API notes](docs/internal/api.md) are where
 to start if something stops working.
 

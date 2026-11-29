@@ -18,7 +18,7 @@ python -m venv .venv-ha
 .\.venv-ha\Scripts\python -m pytest tests -q
 ```
 
-38 tests, all offline: the cloud API and the WebSocket are stubbed.
+All offline: the cloud API and the WebSocket are stubbed.
 
 - `tests/conftest.py` loads the `pytest_homeassistant_custom_component` plugin
   and works around two Windows issues:
@@ -35,11 +35,17 @@ python -m venv .venv-ha
 - `test_climate.py` covers mode/season mapping, temperature writes and the
   auto-band path.
 - `test_coordinator.py` covers polling, command read-back and push merging.
+- `test_schedule.py` covers the weekly program format: quarter packing, band
+  round trips, time validation and the day/season aliases.
+- `test_card.py` runs `node tools/check_card.mjs`, which stubs the two browser
+  globals the card needs and asserts its decode/encode helpers against the same
+  vectors. It is skipped when Node is not installed.
 
 ## Lint
 
 ```powershell
 .\.venv-ha\Scripts\python -m ruff check custom_components tests tools --select F,E9
+node --check www\came-thermo-schedule-card.js
 ```
 
 ## Live checks
@@ -58,7 +64,11 @@ $env:CAME_CLIENT_SECRET = "..."
 | --- | --- |
 | `tools/live_smoke.py [keycode]` | Login, device listing, state read, a write round-trip |
 | `tools/ws_live.py [keycode]` | Connects the WebSocket and prints frames plus the merge result |
-| `tools/came_probe.py …` | Manual CLI: `devices`, `state <k>`, `send <k> '{…}'`, `watch <k>` |
+| `tools/came_probe.py …` | Manual CLI: `devices`, `state <k>`, `send <k> '{…}'`, `watch <k>`, `schedule <k>`, `set-schedule <k> winter mon "21:00-23:00:2"` |
+
+`set-schedule` writes a day program and prints the decoded read-back, which is
+how the `day1 = Monday` assumption and the acceptance of a program are verified
+against the real device.
 
 `live_smoke.py` and `ws_live.py` import `api.py` directly by file path so they
 run without Home Assistant. `came_probe.py` adds `custom_components` to

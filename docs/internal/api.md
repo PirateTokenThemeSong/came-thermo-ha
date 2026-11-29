@@ -131,6 +131,7 @@ the new value.
 | Sensor offset | `{"keycode": k, "offset_temp": -0.5}` |
 | Hysteresis | `{"keycode": k, "set_algo": {"t_diff": 0.2, "type": "diff"}}` |
 | Seasonal levels | `{"keycode": k, "winter": {"T1": 20, "T2": 21, "T3": 22}}` |
+| One day of the weekly program | `{"keycode": k, "winter": {"day1": "00…"}}` |
 
 Notes:
 
@@ -142,12 +143,66 @@ Notes:
   demanded — that value is not a real setpoint, and the integration masks it.
 - The device silently ignores comfort levels that are out of order, so writes
   are normalized to `T1 <= T2 <= T3` before sending.
-- Seasonal schedule slots (`winter.day1..day7`, 48-char strings) are accepted by
-  the API but normalized back by the firmware, so they are not exposed.
-- Weekly schedules, holidays and boost windows are configured per group in the
-  app (`/v2/groups`), outside the per-device state.
+- Seasonal schedule slots (`winter.day1..day7`) are documented in
+  [the weekly program section](#weekly-program-schedule-profiles) below; the
+  48 character format was recovered from the CAME THermo app.
+- Holidays and boost windows are still configured per group in the app
+  (`/v2/groups`), outside the per-device state.
 - The statistics endpoint is documented from probing but not used by the
   integration yet.
+
+## Weekly program (schedule profiles)
+
+Each season object of the state carries the weekly program:
+
+```
+winter.T0 … winter.T3        comfort levels (°C), T0 is the off / frost level
+winter.day1 … winter.day7    one program per weekday
+winter.jolly                 the "jolly" (party) program
+timer.day1 … timer.day7      auxiliary relay timer, same encoding
+```
+
+A day program is a **48 character uppercase hex string** packing 24 hours as
+**96 quarter-hour slots of 2 bits**:
+
+```
+byte index q >> 2,  shift 6 - 2 * (q & 3),  value (byte >> shift) & 0b11
+```
+
+so `"55"` (0b01010101) is one hour of T1, `"AA"` one hour of T2, `"FF"` one hour
+of T3 and `"00"` an idle hour. Slot values are the level index: `0` = T0 (off /
+frost protection), `1` = T1, `2` = T2, `3` = T3.
+
+Writing goes through the same `/control/{keycode}/{keycode}` endpoint with the
+program nested under the season:
+
+```
+POST /control/{keycode}/{keycode}
+{"keycode": k, "winter": {"day1": "000000000000000000000000000000000000000000AAAA00"}}
+```
+
+Several days (up to the whole week) can go in one payload, and the app also has
+a bulk variant the cloud accepts identically:
+
+```
+{"keycode": k, "winter": {"day1": "…", "day2": "…", …, "day7": "…"}}
+```
+
+Notes:
+
+- The encoding, the 15 minute granularity and the level order were reverse
+  engineered from the CAME THermo Android app; see
+  [`app-apk.md`](app-apk.md) for the evidence. `tools/came_probe.py schedule`
+  decodes what the device returns, `set-schedule` writes bands.
+- Which weekday is `day1` is **not** documented by CAME. The app keeps a
+  Monday-first list and pushes it through `dayNumberFromEnToIt()`, so this
+  integration assumes `day1 = Monday` (`day7 = Sunday`). Confirm it on a live
+  device before relying on per-day automations.
+- The firmware keeps the program it already has when a payload is malformed
+  (wrong length, non-hex characters, out of range slots) and answers
+  `{"ok": true}` anyway — always read the state back.
+- The device has to be in `auto` for the program to drive the relay; the
+  integration only writes the program and leaves the mode alone.
 
 ## Probing by hand
 
@@ -163,4 +218,6 @@ python tools\came_probe.py devices
 python tools\came_probe.py state  <keycode>
 python tools\came_probe.py send   <keycode> '{"set_mode": "manual"}'
 python tools\came_probe.py watch  <keycode>
+python tools\came_probe.py schedule     <keycode>
+python tools\came_probe.py set-schedule <keycode> winter mon "21:00-23:00:2"
 ```

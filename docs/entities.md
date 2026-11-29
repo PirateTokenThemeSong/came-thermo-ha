@@ -43,10 +43,59 @@ whatever setpoint is currently in force.
 | Frost-free level | °C | T1 of the **active** season |
 | Comfort level | °C | T2 of the active season |
 | Economy level | °C | T3 of the active season |
+| Weekly schedule | — | Today's program of the active season, e.g. `T2 18:00–23:00` |
 
 > `Active setpoint` reads back as the antifreeze temperature while the device is
 > idle. That is a quirk of the firmware, not a real setpoint; use it for history
 > and dashboards, not for control decisions.
+
+### Weekly program
+
+The **Weekly schedule** sensor is the readable view of the thermostat's weekly
+program. Its state summarises today:
+
+```
+T1 06:00–08:00, T3 18:00–23:00
+```
+
+and its attributes carry everything a dashboard needs:
+
+| Attribute | Content |
+| --- | --- |
+| `season` | Season whose program is in force (`winter` / `summer`) |
+| `today` | Today's day key (`mon` … `sun`) |
+| `profiles` | Raw programs: `{season: {mon…sun, jolly: "48 hex characters"}}` |
+| `bands` | The active season, decoded: `{mon: [{start, end, level}, …]}` |
+| `levels` | Temperatures of `T0` (frost protection) and `T1`–`T3` for the season |
+
+Levels are `0` = T0 (off / frost protection), `1` = T1, `2` = T2, `3` = T3, and
+the programs have a 15 minute granularity.
+
+Two services write them:
+
+```yaml
+action: came_thermo.set_schedule
+target:
+  entity_id: sensor.casa_weekly_schedule
+data:
+  season: winter        # optional, default: the season in force
+  days: [mon, tue]      # optional, default: all seven; also "weekdays", "weekend"
+  mode: replace         # "replace" clears the rest of the day, "overlay" keeps it
+  bands:
+    - {start: "21:00", end: "23:00", level: 2}
+```
+
+```yaml
+# power users: write the raw 48 character program
+action: came_thermo.set_day_profile
+target:
+  entity_id: sensor.casa_weekly_schedule
+data:
+  day: mon
+  profile: "000000000000000000000000000000000000000000AAAA00"
+```
+
+For the circular editor see [The schedule card](schedule-card.md).
 
 ### Numbers
 
@@ -172,6 +221,6 @@ For history, graph `sensor.casa_active_setpoint` against the climate entity's
 
 ## Not exposed as entities
 
-The device also stores weekly schedules, holiday ranges and boost windows.
-Those live per-group in the CAME app and are normalized by the firmware when
-written, so they are read-only from the cloud and not surfaced here.
+Holiday ranges, boost windows and the `jolly` program are still only reachable
+through the CAME app (`/v2/groups`). The weekly program itself is available — as
+the sensor above, the two services and the card.

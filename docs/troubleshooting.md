@@ -51,6 +51,23 @@ them under **Configure** — see
 - Changing the season while a device programme (holiday, boost, jolly) is active
   may be overridden by the programme; select `manual` or `auto` afterwards.
 
+## The weekly program does not stick
+
+- The device only follows the program in `auto` mode. Writing a program while
+  the mode is `manual` / `off` / `boost` / `holiday` stores it without any
+  visible effect.
+- Only the program of the **season in force** drives the relay: if the season is
+  `summer` you are looking at `winter.day…` while the device runs the summer
+  program.
+- Writes are read back after ~2 s. If the card or the sensor snaps back to the
+  old bands, the device rejected the payload — turn on debug logging and check
+  the exact payload in the log.
+- Times must be on a 15 minute boundary. `21:07` is rejected before it leaves
+  Home Assistant.
+- Which weekday is the thermostat's `day1` is assumed to be Monday. If the
+  program lands on the wrong day, that assumption is the reason; see
+  [the API notes](internal/api.md#weekly-program-schedule-profiles).
+
 ## Entities are missing or duplicated
 
 - Entity IDs are derived from the device name. Rename the device **once** in the

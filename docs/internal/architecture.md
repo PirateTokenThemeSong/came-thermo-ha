@@ -10,6 +10,9 @@ came-thermo-ha/
     coordinator.py     polling, WebSocket listeners, push merging
     config_flow.py     user + device steps, options flow
     const.py           domain, platforms, modes, seasons, temperature limits
+    schedule.py        weekly program encoding: 96 quarters <-> 48 hex chars, bands
+    services.py        set_schedule / set_day_profile, target resolution
+    services.yaml      service descriptions for the UI
     helpers.py         as_float(), level normalization
     climate.py         the climate entity
     select.py          operating mode, season
@@ -21,6 +24,7 @@ came-thermo-ha/
     manifest.json      domain, version, codeowners
   tests/               pytest + pytest-homeassistant-custom-component
   tools/               reverse-engineering and live-check scripts
+  www/                 the Lovelace schedule card (plain ES module, no build)
   assets/              integration icon
   docs/                user docs; docs/internal/ for this
 ```
@@ -63,6 +67,9 @@ keycode.
   `_ws_tasks`. Reconnects with exponential backoff (5 s → 300 s, reset to 5 s on
   success), 30 s heartbeat. Cancellation is cooperative through `_closing` and
   `task.cancel()`.
+- **Weekly program** (`async_set_day_programs`): `{"winter": {"day1": "…"}}`
+  through the same command path, so the write is read back like any other.
+  `schedule_for()` and `active_season()` are the read side used by the sensor.
 - **Push merge** (`_async_apply_push`): dotted keys (`winter.T2`) are merged into
   the matching sub-dict, flat keys replace the top-level value. A changed push
   stamps `updatedAt`, calls `async_set_updated_data` and fires the dispatcher
@@ -110,6 +117,34 @@ mode → HVAC) in one file.
   `set_mode: manual`; setting the auto band writes T1/T3 of the active season.
 - Target temperature prefers `manual_temp` in manual modes, otherwise
   `set_point_temp` when it is above the minimum temperature.
+
+## Weekly program
+
+The thermostat stores one program per season; a day is a 48 character hex string
+picking one of four levels (T0…T3) for each of the 96 quarter hours. All of that
+knowledge lives in `schedule.py` (`decode_profile`, `encode_profile`,
+`levels_from_bands`, `bands_from_levels`, `device_slot`) and the wire shape in
+`api.day_programs_payload`; see [`api.md`](api.md#weekly-program-schedule-profiles)
+and [`app-apk.md`](app-apk.md).
+
+- `sensor.CameScheduleSensor` exposes the raw strings (`profiles` attributes)
+  plus the decoded `bands` of the season in force, so a card needs no knowledge
+  of the format.
+- `services.py` resolves the target (entity → device → keycode), validates the
+  bands (`ScheduleError` → `HomeAssistantError`) and writes one payload per
+  group of days that share the same bands.
+- `www/came-thermo-schedule-card.js` is the dial: it decodes `profiles` with the
+  same bit layout, paints quarters locally and calls `came_thermo.set_schedule`
+  on save. `tools/check_card.mjs` asserts the JS helpers against the Python
+  vectors.
+
+## Services
+
+`async_register_services` is called once from `async_setup_entry` and is
+idempotent (`hass.services.has_service`). Targets are resolved in this order:
+`keycode`, `device_id`, `entity_id` (registry device, then the
+`unique_id = came_thermo_<keycode>…` convention), and, when the account has a
+single thermostat, nothing at all.
 
 ## Config flow
 

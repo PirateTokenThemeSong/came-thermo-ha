@@ -22,13 +22,20 @@ WebSocket; polling is only a safety net.
   fields. Shared base pattern: `has_entity_name`, `unique_id =
   came_thermo_<keycode>[_suffix]`, dispatcher subscription, writes through the
   coordinator.
+- `custom_components/came_thermo/schedule.py` — the weekly program format: 96
+  quarter-hour slots packed as 48 hex characters, band helpers. Pure, no I/O.
+- `custom_components/came_thermo/services.py` + `services.yaml` — the
+  `set_schedule` / `set_day_profile` services and target resolution.
 - `custom_components/came_thermo/config_flow.py` — user/device steps and the
   options flow (poll interval + credentials).
 - `custom_components/came_thermo/const.py` — domain, platforms, modes, seasons,
   temperature limits.
+- `www/came-thermo-schedule-card.js` — the Lovelace schedule card: a 24 hour
+  quarter-hour dial modelled on the app's `FlowerView`. Plain ES module, no
+  build step, no dependency; helpers are asserted by `tools/check_card.mjs`.
 - `tests/` — offline pytest suite (`pytest-homeassistant-custom-component`).
 - `tools/` — reverse-engineering CLI and live checks; `make_logo.py` generates
-  the brand assets from the CAME app icon.
+  the brand assets from the CAME app icon; `check_card.mjs` tests the card.
 - `assets/` + `custom_components/came_thermo/brand/` — logo exports.
 - `docs/` — user manual; `docs/internal/` — contributor docs.
 
@@ -47,12 +54,19 @@ Tests never touch the network; the cloud and the WebSocket are stubbed.
 `tests/conftest.py` works around two Windows quirks (pytest-socket guard, HA's
 aiodns session on the proactor loop) — do not remove those patches.
 
+The card is checked separately (skipped when Node is absent):
+
+```powershell
+node --check www\came-thermo-schedule-card.js
+node tools\check_card.mjs
+```
+
 Live checks against the real account are manual and need `CAME_USERNAME`,
 `CAME_PASSWORD`, `CAME_CLIENT_ID`, `CAME_CLIENT_SECRET`:
 
 - `python tools/live_smoke.py` — login, devices, state, write round-trip.
 - `python tools/ws_live.py <keycode>` — WS frames + merge logic.
-- `python tools/came_probe.py devices|state|send|watch`.
+- `python tools/came_probe.py devices|state|send|watch|schedule|set-schedule`.
 
 `tools/make_logo.py` needs `opencv-python`, `numpy` and `Pillow` (not in the dev
 venv above unless you regenerate the logo).
@@ -67,6 +81,10 @@ venv above unless you regenerate the logo).
   buildable from a clean checkout.
 - **Trust the read-back.** `POST /control/…` returns `{"ok": true}` even when the
   device ignores the payload, so after a write the device is re-read.
+- **Weekly program:** a day is 48 uppercase hex characters, 96 quarter-hour
+  slots of 2 bits (MSB first), values `0` = T0 (off/frost), `1..3` = T1..T3.
+  `schedule.py` owns the format, `api.day_programs_payload` the wire shape. The
+  `day1 = Monday` mapping is an assumption from the app until verified live.
 - **Device quirks to preserve:** `set_point_temp` mirrors `antifreeze_temp` when
   idle (mask it); `set_manual_temp` alone does not leave `auto` (send
   `set_mode: manual` too); levels must satisfy `T1 <= T2 <= T3`
@@ -87,10 +105,12 @@ venv above unless you regenerate the logo).
 - `docs/` is the user manual — everything a user might want:
   - `getting-started.md` — install, OAuth client extraction, first setup, options
   - `entities.md` — entity reference, climate behaviour, automation examples
+  - `schedule-card.md` — the circular weekly-program card: install, usage
   - `troubleshooting.md` — setup errors, auth rotation, updates, ghost entities
 - `docs/internal/` is for contributors:
   - `architecture.md` — layout, runtime flow, coordinator, entity patterns
   - `api.md` — the reverse engineered cloud API (wire source of truth)
+  - `app-apk.md` — the CAME THermo APK teardown behind the schedule format
   - `development.md` — env, tests, tools, adding entities, release
 - Update the matching doc whenever behaviour changes; do not grow the README.
   New pages go into the README index and the lists above.
