@@ -135,8 +135,11 @@ and [`app-apk.md`](app-apk.md).
   group of days that share the same bands.
 - `www/came-thermo-schedule-card.js` is the dial: it decodes `profiles` with the
   same bit layout, paints quarters locally and calls `came_thermo.set_schedule`
-  on save. `tools/check_card.mjs` asserts the JS helpers against the Python
-  vectors.
+  on save. Its geometry and palette are the ones measured on the official app
+  (see [`app-apk.md`](app-apk.md#what-it-looks-like-measured)), so it is a
+  reproduction of CAME's own `FlowerView`, not a look-alike.
+  `tools/check_card.mjs` asserts the JS helpers against the Python vectors and
+  the measured constants.
 
 ## Services
 

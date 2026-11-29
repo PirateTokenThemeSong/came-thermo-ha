@@ -1,14 +1,21 @@
 # The schedule card
 
 `came-thermo-schedule-card` is a Lovelace card that draws the weekly program of
-the thermostat as a 24 hour ring — the same idea as the circular "flower" dial
-in the CAME app — and lets you edit it:
+the thermostat as the **same circular dial as the official CAME app** — the
+`FlowerView` / `FlowerViewQuarter` widgets, measured pixel by pixel from the app:
 
-- one sector per **quarter hour**, three concentric rings (**T1** inner, **T2**
-  middle, **T3** outer), hour labels around the middle;
-- tap a day tab, then **drag on the dial** to paint the selected level;
-- or type a band: `21:00 → 23:00`, level `T2`, **Add band**;
-- **Clear day**, **Copy to all days**, **Reset** and **Save**.
+- a radar grid: 24 hour spokes and nine concentric circles;
+- the hour numbers `0…23` upright inside the dial, `0` at the top, clockwise;
+- one arc per level, each on its own radius: **T1 inner, T2 middle, T3 outer**,
+  in the app's colours (mint `#6EE9B0`, yellow `#FBE74D`, orange `#ED742E`);
+- the day name in the middle with `‹ ›` navigation and a **copy** action;
+- idle hours draw nothing, so the grid shows through — exactly like the app;
+- a **15 min** toggle that zooms the arcs to quarter hours, like the app's
+  quarter view (`FlowerViewQuarter`).
+
+Editing: tap a level in the list (T3 / T2 / T1 / Antifreeze) to pick the paint,
+then tap or drag on the dial. Or type a plain band — `21:00 → 23:00`, `T2`,
+**Add** — which is the quickest way to say "on from 21:00 to 23:00, then off".
 
 Everything is written with the `came_thermo.set_schedule` service, so the same
 thing is available to automations and scripts (see
@@ -43,6 +50,7 @@ type: custom:came-thermo-schedule-card
 entity: sensor.casa_weekly_schedule
 title: Programma settimanale   # optional
 season: winter                 # optional, default: the season in force
+quarters: false                # optional, start in the 15 minute view
 ```
 
 `entity` is the **Weekly schedule** sensor of the thermostat
@@ -51,16 +59,30 @@ bands, so the card works without touching the cloud itself.
 
 ## Colours
 
-The rings use theme variables, overridable in the card or in your theme:
+The default palette is the one measured on the app. Every colour can be
+overridden per card or in a theme:
 
 ```yaml
---ctr-color-t1: #4a9edb   # T1
---ctr-color-t2: #f0a13c   # T2
---ctr-color-t3: #e2564d   # T3
---ctr-color-idle: rgba(255, 255, 255, 0.12)
+type: custom:came-thermo-schedule-card
+entity: sensor.casa_weekly_schedule
+card_mod:
+  style: |
+    :host {
+      --ctr-color-background: "#113145";  /* dial background (app navy) */
+      --ctr-color-grid: "#4C5F6A";
+      --ctr-color-label: "#899CA6";       /* the 0…23 numbers */
+      --ctr-color-text: "#FFFFFF";
+      --ctr-color-t0: "#8F8F8F";          /* antifreeze */
+      --ctr-color-t1: "#6EE9B0";
+      --ctr-color-t2: "#FBE74D";
+      --ctr-color-t3: "#ED742E";
+    }
 ```
 
-Level `T0` is "off / frost protection" and is drawn as an idle ring.
+The band radii (as a fraction of the dial radius) are `T1 0.58–0.71`,
+`T2 0.76–0.885`, `T3 0.885–1.005`; the grid circles are at
+`0.44, 0.505, 0.573, 0.637, 0.71, 0.772, 0.843, 0.905, 0.978`. They are the
+values measured on the app, so the dial lines up with what you see on the phone.
 
 ## Good to know
 
@@ -68,8 +90,9 @@ Level `T0` is "off / frost protection" and is drawn as an idle ring.
   between `Winter` and `Summer`. The device only follows the program of the
   season in force, and only while its mode is `auto`.
 - Times are on 15 minute boundaries — that is the granularity of the device.
-- Saving one day sends one service call; days that share the same bands are
-  grouped, so "copy to all days" is a single write.
+  The hour view shows the highest quarter of each hour, like the firmware does.
+- Saving sends one service call per group of days sharing the same bands, so
+  "copy to all days" is a single write.
 - Writes are re-read by the integration: if the card snaps back to what it was,
   the device rejected the program. See
   [Troubleshooting](troubleshooting.md#the-weekly-program-does-not-stick).

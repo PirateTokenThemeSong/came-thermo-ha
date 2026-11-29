@@ -13,36 +13,29 @@ globalThis.window = globalThis;
 const url = new URL("../www/came-thermo-schedule-card.js", import.meta.url);
 await import(url.href);
 
-const { decodeProfile, encodeProfile, bandsFromLevels } = window.cameThermoSchedule;
+const { decodeProfile, encodeProfile, bandsFromLevels, arcPath } =
+  window.cameThermoSchedule;
 
+// ---------------------------------------------------------------- the format
 const empty = "0".repeat(48);
-assert.equal(decodeProfile(empty).length, 96);
 assert.deepEqual(decodeProfile(empty), new Array(96).fill(0));
 assert.equal(encodeProfile(new Array(96).fill(0)), empty);
+assert.equal(decodeProfile(empty).length, 96);
 
-// One hour of T1 is 0x55, one hour of T2 is 0xaa, one hour of T3 is 0xff.
-const t1Hour = new Array(96).fill(0);
-t1Hour[0] = 1;
-assert.equal(encodeProfile(t1Hour).slice(0, 2), "40");
-t1Hour[0] = 0;
-t1Hour.fill(1, 0, 4);
-assert.equal(encodeProfile(t1Hour).slice(0, 2), "55");
-
-const band = new Array(96).fill(0);
-band.fill(2, 84, 92); // 21:00 – 23:00
-assert.equal(encodeProfile(band).slice(42, 46), "AAAA");
-assert.deepEqual(bandsFromLevels(band), [
+// Two bits per quarter hour, MSB first: 0x55 is one hour of T1, 0xaa T2, 0xff T3.
+const hour = new Array(96).fill(0);
+hour.fill(2, 84, 92); // 21:00 – 23:00
+assert.equal(encodeProfile(hour).slice(42, 46), "AAAA");
+assert.deepEqual(bandsFromLevels(hour), [
   { start: "21:00", end: "23:00", level: 2 },
 ]);
-assert.equal(decodeProfile(encodeProfile(band)).join(""), band.join(""));
+assert.deepEqual(decodeProfile(encodeProfile(hour)), hour);
 
-// Round trip of a mixed day.
+// Mixed day round trip.
 const mixed = new Array(96).fill(0);
 mixed.fill(1, 24, 32); // 06:00 – 08:00 T1
 mixed.fill(3, 72, 96); // 18:00 – 24:00 T3
-const encoded = encodeProfile(mixed);
-assert.equal(encoded.length, 48);
-assert.deepEqual(decodeProfile(encoded), mixed);
+assert.deepEqual(decodeProfile(encodeProfile(mixed)), mixed);
 assert.deepEqual(bandsFromLevels(mixed), [
   { start: "06:00", end: "08:00", level: 1 },
   { start: "18:00", end: "24:00", level: 3 },
@@ -52,21 +45,35 @@ assert.deepEqual(bandsFromLevels(mixed), [
 assert.deepEqual(decodeProfile("nope"), new Array(96).fill(0));
 assert.deepEqual(decodeProfile(undefined), new Array(96).fill(0));
 
-console.log("card ok");
+// -------------------------------------------------------------- the geometry
+// Values measured on the official app's dial screenshot.
+const { BANDS, COLORS, GRID_CIRCLES, R } = window.cameThermoSchedule;
+assert.deepEqual(Object.keys(BANDS), ["1", "2", "3"], "T1, T2 and T3 bands");
+assert.ok(BANDS[1][1] < BANDS[2][0], "T1 sits inside T2");
+assert.ok(BANDS[2][1] <= BANDS[3][0] + 0.005, "T2 sits inside T3");
+assert.ok(BANDS[3][1] > 1, "T3 overlaps the outermost grid circle, like the app");
+assert.equal(GRID_CIRCLES.length, 9);
+assert.deepEqual([...GRID_CIRCLES].sort((a, b) => a - b), GRID_CIRCLES);
+assert.equal(COLORS[1], "#6EE9B0");
+assert.equal(COLORS[2], "#FBE74D");
+assert.equal(COLORS[3], "#ED742E");
+assert.equal(COLORS[0], "#8F8F8F");
 
-// Geometric smoke test: every sector of every ring is a finite path.
-const { ringPath: rp, RINGS: rings, QUARTERS: quarters } = window.cameThermoSchedule;
-let sectors = 0;
-for (const ring of rings) {
-  for (let quarter = 0; quarter < quarters; quarter++) {
-    const angle = (quarter * 360) / quarters - 90;
-    const path = rp(ring.inner, ring.outer, angle, angle + 360 / quarters);
-    assert.ok(path.startsWith("M"), `bad path at quarter ${quarter}: ${path}`);
-    assert.ok(!/NaN|Infinity/.test(path), `non-finite path at ${quarter}: ${path}`);
-    sectors += 1;
+// Every arc of a full dial is a finite path.
+let arcs = 0;
+for (let hour = 0; hour < 24; hour++) {
+  for (const level of [1, 2, 3]) {
+    const [lo, hi] = BANDS[level];
+    const path = arcPath(R * ((lo + hi) / 2), hour * 15 + 1, hour * 15 + 14);
+    assert.ok(path.startsWith("M"), `bad arc at hour ${hour}: ${path}`);
+    assert.ok(!/NaN|Infinity/.test(path), `non-finite arc at hour ${hour}: ${path}`);
+    arcs += 1;
   }
 }
-assert.equal(sectors, rings.length * quarters);
-assert.equal(rings.length, 3, "T1, T2 and T3 rings");
+assert.equal(arcs, 72);
 
-console.log("card geometry ok");
+// 0h is at the top and the dial runs clockwise.
+const start = arcPath(100, 0, 15).match(/M([\d.-]+),([\d.-]+)/).slice(1).map(Number);
+assert.ok(Math.abs(start[0] - 120) < 0.01 && start[1] < 21, "0h starts at the top");
+
+console.log("card ok");

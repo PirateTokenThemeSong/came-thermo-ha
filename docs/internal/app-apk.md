@@ -62,10 +62,35 @@ the `Sector` component in `components/`). Recovered structure:
   which calls `cloudComm.thermoSetDayProfile(...)` over Wi-Fi or
   `bleComm.setAllDaysProfileCommand(...)` over Bluetooth.
 
-So the "circle card" is: **24 hour sectors, one per hour, with up to three
-concentric level rings, hour labels around the middle and a quarter-hour
-detail view.** `www/came-thermo-schedule-card.js` in this repository is a
-deliberate re-implementation of that idea for Lovelace.
+So the "circle card" is: **24 hour sectors, one per hour, three concentric level
+rings, hour labels inside the dial and a quarter-hour detail view.**
+`www/came-thermo-schedule-card.js` re-implements it for Lovelace.
+
+### What it looks like, measured
+
+The geometry and the palette below were measured pixel by pixel on the official
+screenshots of the app (Play Store listing of `com.came.thermo`), by fitting a
+circle to the dial and sampling colours in polar coordinates. Everything is a
+fraction of the outer dial radius.
+
+| Element | Value |
+| --- | --- |
+| Background | `#113145` |
+| Grid lines | `#4C5F6A` |
+| Hour numbers | `#899CA6`, upright, at `0.505 R`, `0` at the top, clockwise |
+| Grid circles | `0.44, 0.505, 0.573, 0.637, 0.71, 0.772, 0.843, 0.905, 0.978` R |
+| Hour spokes | 24, from `0.44 R` to `0.978 R` |
+| T1 arc | radius `0.58–0.71 R`, `#6EE9B0` |
+| T2 arc | radius `0.76–0.885 R`, `#FBE74D` |
+| T3 arc | radius `0.885–1.005 R`, `#ED742E` |
+| T0 (antifreeze) | not drawn on the dial; legend only, `#8F8F8F` |
+| Centre | day name (uppercase, white), `‹ ›` chevrons at `±0.36 R`, "copy" below |
+
+So the level is encoded by the **radius** of the arc, not by stacking: an hour
+at T2 only fills the middle band, an hour at T0 fills nothing and the grid shows
+through. Arcs have rounded caps and run continuously over consecutive hours of
+the same level. The quarter view uses the same three bands but one short segment
+per 15 minutes.
 
 ## The wire format, and where it comes from
 

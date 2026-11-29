@@ -1,24 +1,32 @@
 /**
  * came-thermo-schedule-card
  *
- * A 24 hour "flower" dial for CAME chronothermostats, modelled on the
- * FlowerView / FlowerViewQuarter widgets of the official CAME THermo app: one
- * sector per quarter hour and three concentric rings (T1 inner, T2 middle, T3
- * outer), with the hour labels around the middle.
+ * A faithful re-implementation of the CAME THermo "flower" dial for Home
+ * Assistant. The geometry and the palette were measured pixel by pixel from the
+ * official app (widgets/FlowerView.qml and FlowerViewQuarter.qml):
  *
- * Tap or drag on the dial to paint the selected level, or type a plain time band
- * ("from 21:00 to 23:00, T2") and save. Writes go through the
- * `came_thermo.set_schedule` service.
+ *   - a radar grid: 24 hour spokes plus nine concentric circles from 0.44 R to R
+ *   - the hour numbers (0…23) upright at 0.50 R, 0 at the top, clockwise
+ *   - one arc per level, each on its own radius: T1 inner, T2 middle, T3 outer,
+ *     drawn with rounded caps in #6EE9B0 / #FBE74D / #ED742E
+ *   - the day name in the middle with ‹ › navigation and a "copy" action
+ *   - T0 (antifreeze, #8F8F8F) is not drawn, exactly like the app: the grid
+ *     shows through where the thermostat is off
+ *
+ * Tap or drag on the dial to paint the selected level, or type a plain band
+ * ("from 21:00 to 23:00, T2"). Writes go through `came_thermo.set_schedule`.
  *
  * Card config:
  *   type: custom:came-thermo-schedule-card
  *   entity: sensor.bagno_weekly_schedule   # the "Weekly schedule" sensor
  *   title: Weekly schedule                  # optional
  *   season: winter                          # optional, defaults to the active one
+ *   quarters: false                         # start in the quarter-hour view
  */
 
 const QUARTERS = 96;
-const QUARTER_DEG = 360 / QUARTERS;
+const HOURS = 24;
+const DEG = 360 / QUARTERS;
 const LEVELS = [0, 1, 2, 3];
 const DAYS = [
   ["mon", "Mon"],
@@ -34,104 +42,110 @@ const SLOTS = DAYS.reduce((acc, [day], index) => {
   return acc;
 }, {});
 
-// Ring geometry in the 0…200 user space of the SVG.
-const CENTER = 100;
-const RINGS = [
-  { level: 1, inner: 56, outer: 68 },
-  { level: 2, inner: 71, outer: 83 },
-  { level: 3, inner: 86, outer: 96 },
-];
+// Dial geometry, straight from the screenshot of the app (`R` is the outer
+// radius; every other value is a fraction of it).
+const R = 104;
+const CENTER = 120;
+const GRID_INNER = 0.44; // innermost grid circle / where the spokes start
+// Radii of the nine concentric circles, measured on the app's dial.
+const GRID_CIRCLES = [0.44, 0.505, 0.573, 0.637, 0.71, 0.772, 0.843, 0.905, 0.978];
+const LABEL_RADIUS = 0.505; // where the hour numbers sit
+// Radius range of each level's arc. T3 sits a hair outside the last grid circle,
+// exactly like in the app.
+const BANDS = {
+  1: [0.58, 0.71],
+  2: [0.76, 0.885],
+  3: [0.885, 1.005],
+};
+const COLORS = {
+  0: "#8F8F8F", // T0 / antifreeze, only shown in the legend
+  1: "#6EE9B0",
+  2: "#FBE74D",
+  3: "#ED742E",
+};
 
 const STYLES = `
   :host {
     display: block;
-    --ctr-level-1: var(--ctr-color-t1, #4a9edb);
-    --ctr-level-2: var(--ctr-color-t2, #f0a13c);
-    --ctr-level-3: var(--ctr-color-t3, #e2564d);
-    --ctr-idle: var(--ctr-color-idle, rgba(255, 255, 255, 0.12));
-    --ctr-text: var(--primary-text-color, #e1e1e1);
-    --ctr-muted: var(--secondary-text-color, #9b9b9b);
-    --ctr-accent: var(--primary-color, #03a9f4);
+    --ctr-bg: var(--ctr-color-background, #113145);
+    --ctr-grid: var(--ctr-color-grid, #4C5F6A);
+    --ctr-label: var(--ctr-color-label, #899CA6);
+    --ctr-text: var(--ctr-color-text, #FFFFFF);
+    --ctr-t0: var(--ctr-color-t0, #8F8F8F);
+    --ctr-t1: var(--ctr-color-t1, #6EE9B0);
+    --ctr-t2: var(--ctr-color-t2, #FBE74D);
+    --ctr-t3: var(--ctr-color-t3, #ED742E);
+    --ctr-accent: var(--primary-color, #4FC3F7);
   }
-  ha-card { padding: 12px 14px 14px; }
-  .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .title { font-size: 1.05rem; font-weight: 500; color: var(--ctr-text); flex: 1 1 auto; }
+  * { box-sizing: border-box; }
+  ha-card {
+    display: block; padding: 10px 14px 12px;
+    background: var(--ctr-bg);
+    border-radius: var(--ha-card-border-radius, 12px);
+    color: var(--ctr-text);
+  }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; }
+  .title { font-size: 1rem; font-weight: 500; color: var(--ctr-text); flex: 1 1 auto; }
   .chip {
-    border: 1px solid var(--divider-color, #3a3a3a); background: none;
-    color: var(--ctr-muted); border-radius: 999px; padding: 2px 10px;
-    font-size: 0.78rem; cursor: pointer; line-height: 1.6; font-family: inherit;
+    border: 1px solid rgba(255, 255, 255, 0.22); background: none; color: var(--ctr-label);
+    border-radius: 999px; padding: 1px 9px; font-size: 0.72rem; cursor: pointer;
+    font-family: inherit; line-height: 1.7;
   }
   .chip[aria-pressed="true"] { color: var(--ctr-text); border-color: var(--ctr-accent); }
-  .days { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
-  .day {
-    flex: 1 1 0; min-width: 40px; text-align: center; padding: 5px 0;
-    border-radius: 8px; border: 1px solid transparent; cursor: pointer;
-    background: rgba(255, 255, 255, 0.06); color: var(--ctr-muted);
-    font-size: 0.82rem; font-family: inherit;
-  }
-  .day[aria-pressed="true"] { background: var(--ctr-accent); color: #fff; }
-  .day.today { border-color: var(--ctr-accent); }
-  .body { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .dial { flex: 1 1 250px; min-width: 210px; touch-action: none; user-select: none; }
+  .dial { width: 100%; max-width: 330px; margin: 0 auto; touch-action: none; user-select: none; }
   svg { width: 100%; height: auto; display: block; }
-  .sector { cursor: pointer; }
-  .hour { fill: var(--ctr-muted); font-size: 7px; text-anchor: middle; font-family: inherit; }
-  .center-time { fill: var(--ctr-text); font-size: 16px; text-anchor: middle; font-weight: 500; }
-  .center-level { fill: var(--ctr-muted); font-size: 8px; text-anchor: middle; }
-  .side { flex: 0 1 230px; display: flex; flex-direction: column; gap: 8px; }
-  .palette { display: flex; gap: 6px; }
+  .grid { fill: none; stroke: var(--ctr-grid); stroke-width: 0.55; }
+  .hour-label { fill: var(--ctr-label); font-size: 6.4px; text-anchor: middle; font-family: inherit; }
+  .arc { cursor: pointer; }
+  .day-name { fill: var(--ctr-text); font-size: 15px; font-weight: 600; text-anchor: middle; letter-spacing: 0.5px; }
+  .day-sub { fill: var(--ctr-accent); font-size: 7px; text-anchor: middle; cursor: pointer; font-family: inherit; }
+  .nav { fill: var(--ctr-text); font-size: 12px; text-anchor: middle; cursor: pointer; }
+  .now { stroke: var(--ctr-text); stroke-width: 1.2; stroke-linecap: round; opacity: 0.55; }
+  .levels { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 2px; }
   .level {
-    flex: 1 1 0; border: 1px solid var(--divider-color, #3a3a3a); background: none;
-    border-radius: 8px; padding: 6px 4px; cursor: pointer; color: var(--ctr-muted);
-    font-size: 0.72rem; display: flex; flex-direction: column; align-items: center;
-    gap: 3px; font-family: inherit;
+    display: flex; align-items: center; gap: 8px; width: 100%; background: none;
+    border: 1px solid transparent; border-radius: 8px; padding: 3px 6px;
+    color: var(--ctr-label); font-family: inherit; font-size: 0.82rem; cursor: pointer;
+    text-align: left;
   }
-  .level[aria-pressed="true"] { border-color: var(--ctr-text); color: var(--ctr-text); }
-  .swatch { width: 100%; height: 5px; border-radius: 3px; }
-  .row { display: flex; gap: 6px; align-items: center; }
+  .level[aria-pressed="true"] { border-color: currentColor; color: var(--ctr-text); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+  .level .name { flex: 1 1 auto; }
+  .level .temp { font-variant-numeric: tabular-nums; }
+  .form { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
   input[type="time"] {
-    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--divider-color, #3a3a3a);
-    border-radius: 7px; color: var(--ctr-text); padding: 4px 6px; font-size: 0.8rem;
-    width: 80px; font-family: inherit;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px; color: var(--ctr-text); padding: 4px 6px; font-size: 0.78rem;
+    width: 76px; font-family: inherit;
   }
   select, .btn {
-    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--divider-color, #3a3a3a);
-    border-radius: 7px; color: var(--ctr-text); padding: 5px 8px; font-size: 0.8rem;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px; color: var(--ctr-text); padding: 4px 8px; font-size: 0.78rem;
     font-family: inherit; cursor: pointer;
   }
-  .btn.primary { background: var(--ctr-accent); border-color: var(--ctr-accent); color: #fff; }
-  .btn:disabled { opacity: 0.45; cursor: default; }
-  .bands { font-size: 0.76rem; color: var(--ctr-muted); line-height: 1.5; min-height: 1.2em; }
-  .bands b { color: var(--ctr-text); font-weight: 500; }
-  .error { color: var(--error-color, #db4437); font-size: 0.76rem; }
+  .btn.primary { background: var(--ctr-accent); border-color: var(--ctr-accent); color: #0b2233; font-weight: 500; }
+  .btn:disabled { opacity: 0.4; cursor: default; }
   .footer { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
   .grow { flex: 1 1 auto; }
-  .muted { color: var(--ctr-muted); font-size: 0.75rem; }
+  .muted { color: var(--ctr-label); font-size: 0.74rem; }
+  .error { color: var(--error-color, #ff8a80); font-size: 0.74rem; }
 `;
 
 const rad = (deg) => (deg * Math.PI) / 180;
 
 const point = (radius, angle) => [
-  CENTER + radius * Math.cos(rad(angle)),
-  CENTER + radius * Math.sin(rad(angle)),
+  CENTER + radius * Math.cos(rad(angle - 90)),
+  CENTER + radius * Math.sin(rad(angle - 90)),
 ];
 
-function ringPath(inner, outer, startAngle, endAngle) {
-  const gap = Math.min(0.6, (endAngle - startAngle) / 6);
-  const a0 = startAngle + gap / 2;
-  const a1 = endAngle - gap / 2;
+const fmt = (value) => Number(value.toFixed(2));
+
+/** Stroked arc path from a0 to a1 degrees (0 = top, clockwise). */
+function arcPath(radius, a0, a1) {
+  const [x0, y0] = point(radius, a0);
+  const [x1, y1] = point(radius, a1);
   const large = a1 - a0 > 180 ? 1 : 0;
-  const [ox0, oy0] = point(outer, a0);
-  const [ox1, oy1] = point(outer, a1);
-  const [ix1, iy1] = point(inner, a1);
-  const [ix0, iy0] = point(inner, a0);
-  return [
-    `M${ox0.toFixed(2)},${oy0.toFixed(2)}`,
-    `A${outer},${outer} 0 ${large} 1 ${ox1.toFixed(2)},${oy1.toFixed(2)}`,
-    `L${ix1.toFixed(2)},${iy1.toFixed(2)}`,
-    `A${inner},${inner} 0 ${large} 0 ${ix0.toFixed(2)},${iy0.toFixed(2)}`,
-    "Z",
-  ].join(" ");
+  return `M${fmt(x0)},${fmt(y0)} A${radius},${radius} 0 ${large} 1 ${fmt(x1)},${fmt(y1)}`;
 }
 
 const fmtQuarter = (quarter) => {
@@ -201,6 +215,7 @@ class CameThermoScheduleCard extends HTMLElement {
     this._season = null;
     this._day = null;
     this._level = 2;
+    this._quarters = false;
     this._work = null;
     this._dirty = false;
     this._error = "";
@@ -224,6 +239,7 @@ class CameThermoScheduleCard extends HTMLElement {
       throw new Error("came-thermo-schedule-card: 'entity' is required");
     }
     this._config = { ...config };
+    this._quarters = Boolean(config.quarters);
     this._work = null;
     this._dirty = false;
     this._rendered = false;
@@ -243,7 +259,6 @@ class CameThermoScheduleCard extends HTMLElement {
       this._loadFromState(state, season);
       this._day = state.attributes.today || "mon";
     } else if (!this._dirty) {
-      // Nothing is being edited: follow the thermostat.
       this._loadFromState(state, this._loadedSeason || season);
     }
     const signature = this._stateSignature();
@@ -252,7 +267,7 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 7;
+    return 9;
   }
 
   // --------------------------------------------------------------- data model
@@ -291,7 +306,7 @@ class CameThermoScheduleCard extends HTMLElement {
   _render() {
     if (!this.shadowRoot) return;
     const state = this._stateObj();
-    const title = this._config.title || "Weekly schedule";
+    const title = this._config.title || "Weekly program";
     if (!state) {
       this.shadowRoot.innerHTML = `<style>${STYLES}</style><ha-card><div
         class="muted">Entity ${this._config.entity} not found.</div></ha-card>`;
@@ -306,57 +321,6 @@ class CameThermoScheduleCard extends HTMLElement {
     const program = this._work[day] || emptyDay();
     const season = this._season;
 
-    const sectors = [];
-    for (const ring of RINGS) {
-      for (let quarter = 0; quarter < QUARTERS; quarter++) {
-        const level = program[quarter];
-        const active = level >= ring.level;
-        const angle = quarter * QUARTER_DEG - 90;
-        sectors.push(
-          `<path class="sector" d="${ringPath(ring.inner, ring.outer, angle, angle + QUARTER_DEG)}"
-             data-quarter="${quarter}" fill="${
-               active ? `var(--ctr-level-${ring.level})` : "var(--ctr-idle)"
-             }" fill-opacity="${active ? 1 : 0.6}"><title>${fmtQuarter(quarter)} · T${level}</title></path>`
-        );
-      }
-    }
-
-    const hours = [];
-    for (let hour = 0; hour < 24; hour++) {
-      const [x, y] = point(47, hour * 15 - 90);
-      hours.push(
-        `<text class="hour" x="${x.toFixed(1)}" y="${(y + 2.4).toFixed(1)}">${
-          hour % 3 === 0 ? String(hour).padStart(2, "0") : ""
-        }</text>`
-      );
-    }
-
-    const preview = this._paint;
-    const centerTime = preview !== null ? fmtQuarter(preview) : "00:00 – 24:00";
-    const centerLevel = preview !== null ? `T${program[preview]}` : "drag to paint";
-
-    const palette = LEVELS.map((value) => {
-      const temperature = levels[`T${value}`];
-      const label =
-        value === 0
-          ? "off"
-          : temperature != null
-            ? `${temperature}°`
-            : "–";
-      return `<button class="level" data-level="${value}" aria-pressed="${
-        this._level === value
-      }"><span class="swatch" style="background:${
-        value === 0 ? "var(--ctr-idle)" : `var(--ctr-level-${value})`
-      }"></span>T${value} · ${label}</button>`;
-    }).join("");
-
-    const bands = bandsFromLevels(program);
-    const summary = bands.length
-      ? bands
-          .map((band) => `<b>T${band.level}</b> ${band.start}–${band.end}`)
-          .join(" · ")
-      : "off all day";
-
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <ha-card>
@@ -365,50 +329,28 @@ class CameThermoScheduleCard extends HTMLElement {
           <button class="chip" data-season="winter" aria-pressed="${season === "winter"}">Winter</button>
           <button class="chip" data-season="summer" aria-pressed="${season === "summer"}">Summer</button>
         </div>
-        <div class="days">
-          ${DAYS.map(
-            ([key, label]) =>
-              `<button class="day${key === today ? " today" : ""}" data-day="${key}"
-                 aria-pressed="${key === day}">${label}</button>`
-          ).join("")}
+        <div class="dial">${this._dialSvg(program, day, today)}</div>
+        <div class="levels">${this._levelsHtml(levels)}</div>
+        <div class="form">
+          <input type="time" value="${this._start}" step="900" data-input="start">
+          <span class="muted">→</span>
+          <input type="time" value="${this._end}" step="900" data-input="end">
+          <select data-input="band-level">
+            ${LEVELS.map(
+              (value) =>
+                `<option value="${value}"${
+                  value === this._level ? " selected" : ""
+                }>T${value}</option>`
+            ).join("")}
+          </select>
+          <button class="btn" data-action="add-band">Add</button>
         </div>
-        <div class="body">
-          <div class="dial">
-            <svg viewBox="0 0 200 200" role="img" aria-label="Weekly program dial">
-              <circle cx="${CENTER}" cy="${CENTER}" r="52" fill="none"
-                      stroke="var(--divider-color, #333)" stroke-width="0.6"
-                      stroke-dasharray="2 3"></circle>
-              ${sectors.join("")}
-              ${hours.join("")}
-              <text class="center-time" x="${CENTER}" y="${CENTER - 4}">${centerTime}</text>
-              <text class="center-level" x="${CENTER}" y="${CENTER + 8}">${centerLevel}</text>
-            </svg>
-          </div>
-          <div class="side">
-            <div class="palette">${palette}</div>
-            <div class="row">
-              <input type="time" value="${this._start}" step="900" data-input="start">
-              <span class="muted">→</span>
-              <input type="time" value="${this._end}" step="900" data-input="end">
-            </div>
-            <div class="row">
-              <select data-input="band-level">
-                ${LEVELS.map(
-                  (value) =>
-                    `<option value="${value}"${
-                      value === this._level ? " selected" : ""
-                    }>T${value}</option>`
-                ).join("")}
-              </select>
-              <button class="btn grow" data-action="add-band">Add band</button>
-            </div>
-            <div class="bands">${summary}</div>
-            ${this._error ? `<div class="error">${this._error}</div>` : ""}
-          </div>
-        </div>
+        ${this._error ? `<div class="error">${this._error}</div>` : ""}
         <div class="footer">
-          <button class="btn" data-action="clear">Clear day</button>
-          <button class="btn" data-action="copy">Copy to all days</button>
+          <button class="btn" data-action="quarters" aria-pressed="${this._quarters}">
+            ${this._quarters ? "Hours" : "15 min"}
+          </button>
+          <button class="btn" data-action="clear">Clear</button>
           <span class="grow"></span>
           <button class="btn" data-action="reset" ${this._dirty ? "" : "disabled"}>Reset</button>
           <button class="btn primary" data-action="save" ${this._dirty ? "" : "disabled"}>Save</button>
@@ -417,6 +359,108 @@ class CameThermoScheduleCard extends HTMLElement {
     this._signature = this._stateSignature();
     this._rendered = true;
     this._bind();
+  }
+
+  _dialSvg(program, day, today) {
+    const parts = [];
+
+    // Radar grid: concentric circles + one spoke per hour.
+    for (const radius of GRID_CIRCLES) {
+      parts.push(
+        `<circle class="grid" cx="${CENTER}" cy="${CENTER}" r="${fmt(R * radius)}"></circle>`
+      );
+    }
+    for (let hour = 0; hour < HOURS; hour++) {
+      const angle = hour * 15;
+      const [x0, y0] = point(R * GRID_INNER, angle);
+      const [x1, y1] = point(R * GRID_CIRCLES[GRID_CIRCLES.length - 1], angle);
+      parts.push(
+        `<line class="grid" x1="${fmt(x0)}" y1="${fmt(y0)}" x2="${fmt(x1)}" y2="${fmt(y1)}"></line>`
+      );
+    }
+
+    // Hour numbers: upright, 0 at the top, clockwise.
+    for (let hour = 0; hour < HOURS; hour++) {
+      const [x, y] = point(R * LABEL_RADIUS, hour * 15);
+      parts.push(
+        `<text class="hour-label" x="${fmt(x)}" y="${fmt(y + 2.2)}">${hour}</text>`
+      );
+    }
+
+    // One arc per run of equal levels, in the radius band of that level: the run
+    // is continuous with rounded caps, exactly like the app draws a programme.
+    const slots = this._quarters ? QUARTERS : HOURS;
+    const perSlot = QUARTERS / slots;
+    const perSlotLevels = [];
+    for (let slot = 0; slot < slots; slot++) {
+      const chunk = program.slice(slot * perSlot, slot * perSlot + perSlot);
+      // The hour dial shows the highest quarter of the hour, like the firmware.
+      perSlotLevels.push(this._quarters ? chunk[0] : Math.max(...chunk));
+    }
+    const gap = this._quarters ? 0.6 : 1.0;
+    for (let slot = 0; slot < slots; slot++) {
+      const level = perSlotLevels[slot];
+      if (!level) continue;
+      let last = slot;
+      while (last + 1 < slots && perSlotLevels[last + 1] === level) last++;
+      const [lo, hi] = BANDS[level];
+      const a0 = slot * (360 / slots) + gap;
+      const a1 = (last + 1) * (360 / slots) - gap;
+      parts.push(
+        `<path class="arc" d="${arcPath(R * ((lo + hi) / 2), a0, Math.max(a0, a1))}"
+           stroke="${COLORS[level]}" stroke-width="${fmt(R * (hi - lo))}"
+           stroke-linecap="${this._quarters ? "butt" : "round"}" fill="none"
+           data-quarter="${slot * perSlot}">
+           <title>T${level} ${fmtQuarter(slot * perSlot)}–${fmtQuarter((last + 1) * perSlot)}</title></path>`
+      );
+      slot = last;
+    }
+
+    // "Now" marker on today's dial.
+    if (day === today) {
+      const now = new Date();
+      const angle = (now.getHours() * 4 + Math.floor(now.getMinutes() / 15)) * DEG;
+      const [x0, y0] = point(R * 0.978, angle);
+      const [x1, y1] = point(R * 1.045, angle);
+      parts.push(
+        `<line class="now" x1="${fmt(x0)}" y1="${fmt(y0)}" x2="${fmt(x1)}" y2="${fmt(y1)}"></line>`
+      );
+    }
+
+    // Centre: day name with ‹ › navigation, like the app.
+    const index = DAYS.findIndex(([key]) => key === day);
+    const previous = DAYS[(index + DAYS.length - 1) % DAYS.length][0];
+    const next = DAYS[(index + 1) % DAYS.length][0];
+    const label = (DAYS[index] || DAYS[0])[1].toUpperCase();
+    parts.push(
+      `<text class="nav" data-day="${previous}" x="${fmt(CENTER - R * 0.36)}" y="${CENTER + 4}">‹</text>`,
+      `<text class="day-name" x="${CENTER}" y="${CENTER + 1}">${label}</text>`,
+      `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">⧉ copy</text>`,
+      `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`
+    );
+
+    return `<svg viewBox="0 0 ${CENTER * 2} ${CENTER * 2}" role="img"
+      aria-label="Weekly program dial">${parts.join("")}</svg>`;
+  }
+
+  _levelsHtml(levels) {
+    const state = this._stateObj();
+    const active = !state || state.attributes.season === this._season;
+    return LEVELS.slice()
+      .reverse()
+      .map((value) => {
+        const temperature = active ? levels[`T${value}`] : null;
+        const name = value === 0 ? "Antifreeze" : `T${value}`;
+        const amount = temperature != null ? `${temperature}°` : "–";
+        return `<button class="level" data-level="${value}" aria-pressed="${
+          this._level === value
+        }" style="color:${COLORS[value]}">
+          <span class="dot" style="background:${COLORS[value]}"></span>
+          <span class="name">${name}</span>
+          <span class="temp">${amount}</span>
+        </button>`;
+      })
+      .join("");
   }
 
   _bind() {
@@ -446,11 +490,9 @@ class CameThermoScheduleCard extends HTMLElement {
         this._render();
       })
     );
-    root
-      .querySelectorAll("[data-action]")
-      .forEach((element) =>
-        element.addEventListener("click", () => this._action(element.dataset.action))
-      );
+    root.querySelectorAll("[data-action]").forEach((element) =>
+      element.addEventListener("click", () => this._action(element.dataset.action))
+    );
     root.querySelectorAll("[data-input]").forEach((element) =>
       element.addEventListener("change", () => {
         if (element.dataset.input === "start") this._start = element.value;
@@ -480,12 +522,15 @@ class CameThermoScheduleCard extends HTMLElement {
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
     if (!rect.width) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * 200;
-    const y = ((event.clientY - rect.top) / rect.height) * 200;
-    const distance = Math.hypot(x - CENTER, y - CENTER);
-    if (distance < 50 || distance > 100) return null;
-    const angle = (Math.atan2(y - CENTER, x - CENTER) * 180) / Math.PI + 90;
-    return Math.floor((((angle % 360) + 360) % 360) / QUARTER_DEG) % QUARTERS;
+    const size = CENTER * 2;
+    const x = ((event.clientX - rect.left) / rect.width) * size;
+    const y = ((event.clientY - rect.top) / rect.height) * size;
+    const dx = x - CENTER;
+    const dy = y - CENTER;
+    const distance = Math.hypot(dx, dy) / R;
+    if (distance < GRID_INNER || distance > 1.04) return null;
+    const angle = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+    return Math.floor(angle / DEG) % QUARTERS;
   }
 
   _pointerDown(event) {
@@ -502,18 +547,16 @@ class CameThermoScheduleCard extends HTMLElement {
     if (quarter === null || quarter === this._paint) return;
     if (!this._dragging) {
       this._paint = quarter;
-      this._render();
       return;
     }
-    const previous = this._paint ?? quarter;
-    this._paintTo(previous, quarter);
+    this._paintTo(this._paint ?? quarter, quarter);
     this._paint = quarter;
   }
 
   _paintTo(from, to) {
     const program = this._work[this._day];
     // A jump longer than a couple of hours is a pointer that crossed the 00:00
-    // seam, not a sweep: paint the target quarter only.
+    // seam, not a sweep: paint the target slot only.
     if (Math.abs(to - from) > 8) {
       program[to] = this._level;
     } else {
@@ -528,14 +571,19 @@ class CameThermoScheduleCard extends HTMLElement {
 
   _action(action) {
     const program = this._work[this._day];
-    if (action === "clear") {
-      this._work[this._day] = emptyDay();
-      this._dirty = true;
+    if (action === "quarters") {
+      this._quarters = !this._quarters;
       this._render();
       return;
     }
     if (action === "copy") {
       for (const [day] of DAYS) this._work[day] = [...program];
+      this._dirty = true;
+      this._render();
+      return;
+    }
+    if (action === "clear") {
+      this._work[this._day] = emptyDay();
       this._dirty = true;
       this._render();
       return;
@@ -551,9 +599,7 @@ class CameThermoScheduleCard extends HTMLElement {
       this._addBand();
       return;
     }
-    if (action === "save") {
-      this._save();
-    }
+    if (action === "save") this._save();
   }
 
   _addBand() {
@@ -561,8 +607,7 @@ class CameThermoScheduleCard extends HTMLElement {
     const start = parseTime(root.querySelector('[data-input="start"]').value);
     const rawEnd = parseTime(root.querySelector('[data-input="end"]').value);
     const level = Number(root.querySelector('[data-input="band-level"]').value);
-    // 00:00 as the end time means midnight, i.e. the end of the day.
-    const end = rawEnd === 0 ? QUARTERS : rawEnd;
+    const end = rawEnd === 0 ? QUARTERS : rawEnd; // 00:00 as end = midnight
     if (start === null || end === null) {
       this._error = "Pick a start and an end time.";
       this._render();
@@ -581,7 +626,6 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   _save() {
-    // Days with the same bands go out in a single service call.
     const groups = new Map();
     for (const [day] of DAYS) {
       const bands = bandsFromLevels(this._work[day]);
@@ -621,7 +665,7 @@ window.customCards.push({
   type: "came-thermo-schedule-card",
   name: "CAME Thermostat schedule",
   description:
-    "24 hour flower dial for the weekly program of a CAME chronothermostat.",
+    "The CAME weekly-programme flower dial: 24 hour spokes, T1/T2/T3 arcs, quarter-hour detail.",
   preview: false,
   documentationURL:
     "https://github.com/PirateTokenThemeSong/came-thermo-ha/blob/master/docs/schedule-card.md",
@@ -632,7 +676,9 @@ window.cameThermoSchedule = {
   decodeProfile,
   encodeProfile,
   bandsFromLevels,
-  ringPath,
-  RINGS,
-  QUARTERS,
+  arcPath,
+  BANDS,
+  COLORS,
+  GRID_CIRCLES,
+  R,
 };

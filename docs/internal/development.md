@@ -38,8 +38,17 @@ All offline: the cloud API and the WebSocket are stubbed.
 - `test_schedule.py` covers the weekly program format: quarter packing, band
   round trips, time validation and the day/season aliases.
 - `test_card.py` runs `node tools/check_card.mjs`, which stubs the two browser
-  globals the card needs and asserts its decode/encode helpers against the same
-  vectors. It is skipped when Node is not installed.
+  globals the card needs, asserts its decode/encode helpers against the same
+  vectors and checks the measured dial geometry (band radii, grid circles,
+  palette). It is skipped when Node is not installed.
+
+To eyeball the card without Home Assistant, serve the folder and screenshot it
+with a headless browser:
+
+```powershell
+# a tiny page that imports the card with a stubbed `hass`, then
+msedge --headless=new --window-size=520,660 --screenshot=out.png http://127.0.0.1:8777/
+```
 
 ## Lint
 
