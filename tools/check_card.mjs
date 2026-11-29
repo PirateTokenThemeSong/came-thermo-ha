@@ -53,3 +53,20 @@ assert.deepEqual(decodeProfile("nope"), new Array(96).fill(0));
 assert.deepEqual(decodeProfile(undefined), new Array(96).fill(0));
 
 console.log("card ok");
+
+// Geometric smoke test: every sector of every ring is a finite path.
+const { ringPath: rp, RINGS: rings, QUARTERS: quarters } = window.cameThermoSchedule;
+let sectors = 0;
+for (const ring of rings) {
+  for (let quarter = 0; quarter < quarters; quarter++) {
+    const angle = (quarter * 360) / quarters - 90;
+    const path = rp(ring.inner, ring.outer, angle, angle + 360 / quarters);
+    assert.ok(path.startsWith("M"), `bad path at quarter ${quarter}: ${path}`);
+    assert.ok(!/NaN|Infinity/.test(path), `non-finite path at ${quarter}: ${path}`);
+    sectors += 1;
+  }
+}
+assert.equal(sectors, rings.length * quarters);
+assert.equal(rings.length, 3, "T1, T2 and T3 rings");
+
+console.log("card geometry ok");

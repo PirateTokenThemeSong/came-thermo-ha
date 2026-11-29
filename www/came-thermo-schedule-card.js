@@ -512,9 +512,15 @@ class CameThermoScheduleCard extends HTMLElement {
 
   _paintTo(from, to) {
     const program = this._work[this._day];
-    const step = from <= to ? 1 : -1;
-    for (let index = from; index !== to + step; index += step) {
-      program[index % QUARTERS] = this._level;
+    // A jump longer than a couple of hours is a pointer that crossed the 00:00
+    // seam, not a sweep: paint the target quarter only.
+    if (Math.abs(to - from) > 8) {
+      program[to] = this._level;
+    } else {
+      const step = from <= to ? 1 : -1;
+      for (let index = from; index !== to + step; index += step) {
+        program[(index + QUARTERS) % QUARTERS] = this._level;
+      }
     }
     this._dirty = true;
     this._render();
@@ -621,5 +627,12 @@ window.customCards.push({
     "https://github.com/PirateTokenThemeSong/came-thermo-ha/blob/master/docs/schedule-card.md",
 });
 
-// ``encodeProfile`` is kept for automations that mirror a program locally.
-window.cameThermoSchedule = { decodeProfile, encodeProfile, bandsFromLevels };
+// Small API for automations, browser templates and the offline geometry checks.
+window.cameThermoSchedule = {
+  decodeProfile,
+  encodeProfile,
+  bandsFromLevels,
+  ringPath,
+  RINGS,
+  QUARTERS,
+};
