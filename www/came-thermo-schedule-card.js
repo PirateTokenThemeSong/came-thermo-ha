@@ -189,6 +189,21 @@ function encodeProfile(levels) {
   return out.toUpperCase();
 }
 
+/**
+ * Turn the sensor's ``profiles`` attribute into 96-quarter arrays per day.
+ * Keys are day names (``mon`` … ``sun``); the device slot names (``day1`` …)
+ * are accepted too, so a hand-written sensor works as well.
+ */
+function programsFromProfiles(profiles, season) {
+  const source = (profiles || {})[season] || {};
+  const work = {};
+  for (const [day] of DAYS) {
+    const stored = source[day] ?? source[SLOTS[day]] ?? "0".repeat(48);
+    work[day] = decodeProfile(stored);
+  }
+  return work;
+}
+
 function bandsFromLevels(levels) {
   const bands = [];
   let start = 0;
@@ -284,13 +299,7 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   _loadFromState(state, season) {
-    const profiles = state.attributes.profiles || {};
-    const source = profiles[season] || {};
-    const work = {};
-    for (const [day] of DAYS) {
-      work[day] = decodeProfile(source[SLOTS[day]] || "0".repeat(48));
-    }
-    this._work = work;
+    this._work = programsFromProfiles(state.attributes.profiles, season);
     this._loadedSeason = season;
     this._season = season;
     this._dirty = false;
@@ -675,6 +684,7 @@ window.customCards.push({
 window.cameThermoSchedule = {
   decodeProfile,
   encodeProfile,
+  programsFromProfiles,
   bandsFromLevels,
   arcPath,
   BANDS,

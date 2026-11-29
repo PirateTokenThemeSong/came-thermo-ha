@@ -68,6 +68,17 @@ them under **Configure** — see
   program lands on the wrong day, that assumption is the reason; see
   [the API notes](internal/api.md#weekly-program-schedule-profiles).
 
+## The card shows an empty dial or an old version
+
+- The card is a browser module: after replacing
+  `config/www/came-thermo-schedule-card.js` do a **hard reload**
+  (Ctrl+Shift+R). If that is not enough, bump the resource URL to
+  `/local/came-thermo-schedule-card.js?v=2` in Settings → Dashboards →
+  Resources.
+- An empty dial with the value in the sensor means the entity has no program
+  for that day: check `attributes.profiles.<season>.<day>` on the schedule
+  sensor.
+
 ## Entities are missing or duplicated
 
 - Entity IDs are derived from the device name. Rename the device **once** in the

@@ -13,7 +13,7 @@ globalThis.window = globalThis;
 const url = new URL("../www/came-thermo-schedule-card.js", import.meta.url);
 await import(url.href);
 
-const { decodeProfile, encodeProfile, bandsFromLevels, arcPath } =
+const { decodeProfile, encodeProfile, bandsFromLevels, arcPath, programsFromProfiles } =
   window.cameThermoSchedule;
 
 // ---------------------------------------------------------------- the format
@@ -44,6 +44,20 @@ assert.deepEqual(bandsFromLevels(mixed), [
 // Malformed profiles degrade to "off" instead of throwing.
 assert.deepEqual(decodeProfile("nope"), new Array(96).fill(0));
 assert.deepEqual(decodeProfile(undefined), new Array(96).fill(0));
+
+// ------------------------------------------- the profiles attribute contract
+// The integration's sensor exposes day names; the device slots are accepted too.
+const program = "0" * 36 + "AA" * 5 + "00"; // 18:00 – 23:00 T2
+const byDay = programsFromProfiles({ winter: { fri: program } }, "winter");
+assert.deepEqual(byDay.fri, decodeProfile(program), "day-name keys");
+assert.equal(byDay.mon.filter(Boolean).length, 0, "missing days stay off");
+const bySlot = programsFromProfiles({ winter: { day5: program } }, "winter");
+assert.deepEqual(bySlot.fri, decodeProfile(program), "device-slot keys");
+assert.deepEqual(
+  programsFromProfiles({}, "summer").mon,
+  new Array(96).fill(0),
+  "a missing season is all off"
+);
 
 // -------------------------------------------------------------- the geometry
 // Values measured on the official app's dial screenshot.
