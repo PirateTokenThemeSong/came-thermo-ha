@@ -1,0 +1,71 @@
+set_schedule:
+  target:
+    entity:
+      integration: came_thermo
+      domain: [climate, sensor]
+  fields:
+    season:
+      required: false
+      default: current season
+      selector:
+        select:
+          options:
+            - winter
+            - summer
+          translation_key: season
+    days:
+      required: false
+      default: all
+      example: "['mon', 'tue', 'wed', 'thu', 'fri']"
+      selector:
+        object:
+    mode:
+      required: false
+      default: replace
+      selector:
+        select:
+          options:
+            - replace
+            - overlay
+          translation_key: mode
+    bands:
+      required: true
+      example: "[{'start': '21:00', 'end': '23:00', 'level': 2}]"
+      selector:
+        object:
+
+set_day_profile:
+  target:
+    entity:
+      integration: came_thermo
+      domain: [climate, sensor]
+  fields:
+    season:
+      required: false
+      default: current season
+      selector:
+        select:
+          options:
+            - winter
+            - summer
+          translation_key: season
+    day:
+      required: true
+      example: mon
+      selector:
+        select:
+          options:
+            - mon
+            - tue
+            - wed
+            - thu
+            - fri
+            - sat
+            - sun
+            - jolly
+          translation_key: day
+    profile:
+      required: true
+      example: "000000000000000000000000000000000000000000000000"
+      selector:
+        text:

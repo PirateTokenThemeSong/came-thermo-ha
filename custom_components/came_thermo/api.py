@@ -22,6 +22,10 @@ Thermostat API
 * ``POST /control/{keycode}/{keycode}`` with a JSON patch -> change state
 * ``wss://thermo.cameconnect.net:8443/WebSocket/{keycode}/{keycode}``
   subprotocols ``['bearer', <access_token>]`` -> live pushes such as ``{"temp_loc": 20.8}``
+
+The weekly program lives in the per-season objects of the state (``winter`` /
+``summer``) as ``day1 … day7`` (plus ``jolly``): 48 hex characters packing 96
+quarter-hour levels, see ``schedule.py``.
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ import time
 from typing import Any
 
 import aiohttp
+
+from .schedule import device_slot, normalize_season
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -243,3 +249,17 @@ class CameThermoApi:
 
 def thermostat_ws_url(keycode: str) -> str:
     return f"{THERMO_WS}/{keycode}/{keycode}"
+
+
+def day_programs_payload(season: str, programs: dict[str, str]) -> dict[str, Any]:
+    """Build the ``/control`` patch that writes one or more weekly programs.
+
+    ``programs`` maps a day key (``mon`` … ``sun`` or ``jolly``) to a 48 hex
+    character day program. The cloud wants them nested under the season
+    (``{"winter": {"day1": "00…"}}``), exactly like the CAME THermo app sends
+    them (``thCloudComm::thermoSetDayProfile``).
+    """
+    nested: dict[str, str] = {}
+    for day, program in programs.items():
+        nested[device_slot(day)] = str(program).strip().upper()
+    return {normalize_season(season): nested}

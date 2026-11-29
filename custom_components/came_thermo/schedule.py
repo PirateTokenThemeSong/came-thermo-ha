@@ -65,6 +65,10 @@ SEASONS = ("winter", "summer")
 # Profile slot keys understood by the cloud API, per season.
 PROFILE_KEYS = (*DAYS, "jolly")
 
+# ``mon`` → ``day1`` … ``sun`` → ``day7``, plus the extra ``jolly`` program.
+DEVICE_SLOTS = {day: f"day{index + 1}" for index, day in enumerate(DAYS)}
+DEVICE_SLOTS["jolly"] = "jolly"
+
 
 class ScheduleError(ValueError):
     """Raised when a program, band or slot cannot be decoded."""
@@ -86,6 +90,14 @@ def normalize_season(season: Any) -> str:
     if text in SEASONS:
         return text
     raise ScheduleError(f"unknown season: {season!r} (use winter or summer)")
+
+
+def device_slot(day: Any) -> str:
+    """Return the cloud slot name (``day1`` … ``day7`` or ``jolly``) for ``day``."""
+    text = str(day).strip().lower()
+    if text == "jolly":
+        return "jolly"
+    return DEVICE_SLOTS[normalize_day(text)]
 
 
 # --------------------------------------------------------------------- encoding

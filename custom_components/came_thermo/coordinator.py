@@ -16,8 +16,15 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import CameApiError, CameAuthError, CameThermoApi, CameThermoAuth, thermostat_ws_url
-from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN
+from .api import (
+    CameApiError,
+    CameAuthError,
+    CameThermoApi,
+    CameThermoAuth,
+    day_programs_payload,
+    thermostat_ws_url,
+)
+from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, SEASON_SUMMER
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,6 +120,33 @@ class CameThermoCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         # The cloud needs a moment before the new value shows up in a read.
         await asyncio.sleep(2)
         await self.async_refresh_device(keycode)
+
+    async def async_set_day_programs(
+        self, keycode: str, season: str, programs: dict[str, str]
+    ) -> None:
+        """Write one or more weekly programs, e.g. ``{"mon": "5555…"}``."""
+        await self.async_send_command(keycode, day_programs_payload(season, programs))
+
+    # ----------------------------------------------------------------- schedule
+    def schedule_for(self, keycode: str) -> dict[str, dict[str, Any]]:
+        """Return the raw weekly programs of a thermostat, per season.
+
+        ``{"winter": {"mon": "00…", …, "jolly": "00…"}, "summer": {…}}``
+        """
+        state = self.state_for(keycode)
+        seasons: dict[str, dict[str, Any]] = {}
+        for season in ("winter", "summer"):
+            cfg = state.get(season)
+            seasons[season] = dict(cfg) if isinstance(cfg, dict) else {}
+        return seasons
+
+    def active_season(self, keycode: str) -> str:
+        """Season whose program is in force (``summer`` or ``winter``)."""
+        return (
+            SEASON_SUMMER
+            if self.state_for(keycode).get("current_season") == SEASON_SUMMER
+            else "winter"
+        )
 
     # -------------------------------------------------------------- websockets
     @callback

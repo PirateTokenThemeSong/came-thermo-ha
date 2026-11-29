@@ -13,6 +13,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -46,8 +47,22 @@ STATE = {
     "SW_vers": "1.03",
     "HW_vers": "1.00",
     "algo": {"t_diff": 0.2, "type": "diff"},
-    "winter": {"T1": 20, "T2": 21, "T3": 22},
-    "summer": {"T1": 24, "T2": 26, "T3": 28},
+    "winter": {
+        "T1": 20,
+        "T2": 21,
+        "T3": 22,
+        # Every day is T2 from 18:00 to 23:00: 48 hex characters, two per hour
+        # and a 2-bit level per quarter hour, so T2 is 0xAA (0b10101010).
+        **{f"day{index}": "0" * 36 + "AA" * 5 + "00" for index in range(1, 8)},
+        "jolly": "0" * 48,
+    },
+    "summer": {
+        "T1": 24,
+        "T2": 26,
+        "T3": 28,
+        **{f"day{index}": "0" * 48 for index in range(1, 8)},
+        "jolly": "0" * 48,
+    },
 }
 
 
@@ -211,7 +226,7 @@ async def test_entities_are_created(
     assert any(e.endswith("_online") for e in by_domain["binary_sensor"])
     assert len(by_domain["number"]) == 10
     assert len(by_domain["select"]) == 2
-    assert len(by_domain["sensor"]) == 7
+    assert len(by_domain["sensor"]) == 8
 
     state = hass.states.get(by_domain["climate"][0])
     assert state is not None
@@ -285,3 +300,101 @@ async def test_unload(hass: HomeAssistant, setup_integration: MockConfigEntry) -
 
 
 DEBUG_DUMP = True
+
+
+async def test_schedule_sensor_exposes_the_program(
+    hass: HomeAssistant, setup_integration: MockConfigEntry
+) -> None:
+    sensor = next(
+        state.entity_id
+        for state in hass.states.async_all()
+        if state.domain == "sensor" and state.entity_id.endswith("_weekly_schedule")
+    )
+    state = hass.states.get(sensor)
+    assert state is not None
+    assert state.state == "T2 18:00–23:00"
+
+    attributes = state.attributes
+    assert attributes["season"] == "winter"
+    assert attributes["today"] in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    assert attributes["profiles"]["winter"]["mon"] == "0" * 36 + "AA" * 5 + "00"
+    assert attributes["profiles"]["summer"]["sun"] == "0" * 48
+    assert attributes["bands"]["thu"] == [
+        {"start": "18:00", "end": "23:00", "level": 2}
+    ]
+    assert attributes["levels"] == {"T0": 3.0, "T1": 20.0, "T2": 21.0, "T3": 22.0}
+
+
+async def test_set_schedule_service_writes_the_day(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_api
+) -> None:
+    api = fake_api["api"]
+    sensor = next(
+        state.entity_id
+        for state in hass.states.async_all()
+        if state.domain == "sensor" and state.entity_id.endswith("_weekly_schedule")
+    )
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_schedule",
+        {
+            "entity_id": sensor,
+            "days": ["mon"],
+            "bands": [{"start": "21:00", "end": "23:00", "level": "T2"}],
+        },
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    payload = next(item for item in api.sent if "winter" in item)
+    # 21:00–23:00 is quarters 84…91, i.e. the two hours 21 and 22: "AAAA".
+    assert payload == {"winter": {"day1": "0" * 42 + "AA" * 2 + "00"}}
+
+
+async def test_set_schedule_overlay_keeps_the_rest_of_the_day(
+    hass: HomeAssistant, setup_integration: MockConfigEntry, fake_api
+) -> None:
+    api = fake_api["api"]
+    sensor = next(
+        state.entity_id
+        for state in hass.states.async_all()
+        if state.domain == "sensor" and state.entity_id.endswith("_weekly_schedule")
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        "set_schedule",
+        {
+            "entity_id": sensor,
+            "days": "mon",
+            "mode": "overlay",
+            "bands": [{"start": "21:00", "end": "23:00", "level": 3}],
+        },
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    # The fixture day is T2 18:00–23:00; the overlay turns 21:00–23:00 into T3.
+    written = [item for item in api.sent if "winter" in item][-1]["winter"]["day1"]
+    assert written == "0" * 36 + "AA" * 3 + "FF" * 2 + "00"
+
+
+async def test_set_schedule_rejects_a_bad_band(
+    hass: HomeAssistant, setup_integration: MockConfigEntry
+) -> None:
+    sensor = next(
+        state.entity_id
+        for state in hass.states.async_all()
+        if state.domain == "sensor" and state.entity_id.endswith("_weekly_schedule")
+    )
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "set_schedule",
+            {
+                "entity_id": sensor,
+                "days": "mon",
+                "bands": [{"start": "21:07", "end": "23:00", "level": 1}],
+            },
+            blocking=True,
+        )

@@ -14,9 +14,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
+from . import schedule as sched
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import CameThermoCoordinator, device_signal
+from .helpers import as_float
 
 
 async def async_setup_entry(
@@ -34,6 +37,7 @@ async def async_setup_entry(
         entities.append(CameLevelSensor(coordinator, keycode, "T1", "frost_free_temperature"))
         entities.append(CameLevelSensor(coordinator, keycode, "T2", "comfort_temperature"))
         entities.append(CameLevelSensor(coordinator, keycode, "T3", "economy_temperature"))
+        entities.append(CameScheduleSensor(coordinator, keycode))
     async_add_entities(entities)
 
 
@@ -178,3 +182,80 @@ class CameLevelSensor(CameThermoSensor):
     @property
     def native_value(self) -> StateType:
         return self._season_cfg.get(self._level)
+
+
+class CameScheduleSensor(CameThermoSensor):
+    """Weekly program of the thermostat, decoded for cards and automations.
+
+    The thermostat keeps one program per season (``winter``/``summer``) and the
+    program of a day is a raw 48 character hex string. This entity exposes both
+    the raw strings (``profiles``) and the friendly bands (``bands``) of the
+    season in force, so a dashboard card can draw the daily dial without knowing
+    the wire format.
+    """
+
+    _attr_translation_key = "schedule"
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, coordinator: CameThermoCoordinator, keycode: str) -> None:
+        super().__init__(coordinator, keycode)
+        self._attr_unique_id = f"{DOMAIN}_{keycode}_schedule"
+
+    @property
+    def _today(self) -> str:
+        return sched.DAYS[dt_util.now().weekday()]
+
+    @property
+    def _profiles(self) -> dict[str, dict[str, str]]:
+        raw = self._coordinator.schedule_for(self._keycode)
+        profiles: dict[str, dict[str, str]] = {}
+        for season in sched.SEASONS:
+            cfg = raw.get(season, {})
+            profiles[season] = {
+                day: str(cfg[sched.DEVICE_SLOTS[day]])
+                for day in sched.PROFILE_KEYS
+                if isinstance(cfg.get(sched.DEVICE_SLOTS[day]), str)
+            }
+        return profiles
+
+    @property
+    def _active_profiles(self) -> dict[str, str]:
+        return self._profiles.get(self._coordinator.active_season(self._keycode), {})
+
+    @property
+    def native_value(self) -> StateType:
+        program = self._active_profiles.get(self._today)
+        if not program:
+            return None
+        try:
+            return sched.summary(sched.decode_profile(program))
+        except sched.ScheduleError:
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        season = self._coordinator.active_season(self._keycode)
+        profiles = self._profiles
+        bands: dict[str, list[dict[str, Any]]] = {}
+        for day, program in profiles.get(season, {}).items():
+            try:
+                bands[day] = sched.bands_from_levels(sched.decode_profile(program))
+            except sched.ScheduleError:
+                continue
+        return {
+            "season": season,
+            "today": self._today,
+            "profiles": profiles,
+            "bands": bands,
+            "levels": self._levels(season),
+        }
+
+    def _levels(self, season: str) -> dict[str, float | None]:
+        cfg = self._state.get(season)
+        cfg = cfg if isinstance(cfg, dict) else {}
+        return {
+            "T0": as_float(self._state.get("antifreeze_temp")),
+            "T1": as_float(cfg.get("T1")),
+            "T2": as_float(cfg.get("T2")),
+            "T3": as_float(cfg.get("T3")),
+        }

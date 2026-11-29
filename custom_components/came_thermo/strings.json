@@ -95,6 +95,9 @@
       },
       "economy_temperature": {
         "name": "Economy level"
+      },
+      "schedule": {
+        "name": "Weekly schedule"
       }
     },
     "number": {
@@ -149,6 +152,74 @@
           "summer": "Summer",
           "antifreeze": "Antifreeze",
           "off": "Off"
+        }
+      }
+    }
+  },
+  "selector": {
+    "season": {
+      "options": {
+        "winter": "Winter (heating)",
+        "summer": "Summer (cooling)"
+      }
+    },
+    "mode": {
+      "options": {
+        "replace": "Replace the day",
+        "overlay": "Overlay on the existing day"
+      }
+    },
+    "day": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday",
+        "jolly": "Jolly"
+      }
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Set weekly schedule",
+      "description": "Replace (or overlay) the weekly program of one or more days with time bands. Each band is a start/end time and a level: 0 = T0 (off), 1 = T1, 2 = T2, 3 = T3.",
+      "fields": {
+        "season": {
+          "name": "Season",
+          "description": "Season whose program to write. Defaults to the season currently in force."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Days to write: mon…sun, a list, or all / weekdays / weekend. Defaults to all seven."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "replace wipes the rest of the day (unset time is T0), overlay only changes the given bands."
+        },
+        "bands": {
+          "name": "Bands",
+          "description": "List of {\"start\": \"21:00\", \"end\": \"23:00\", \"level\": 2}. Times are on 15 minute boundaries; end is exclusive."
+        }
+      }
+    },
+    "set_day_profile": {
+      "name": "Set raw day program",
+      "description": "Write one day program exactly as the thermostat stores it: 48 hex characters packing 96 quarter-hour levels, 2 bits each.",
+      "fields": {
+        "season": {
+          "name": "Season",
+          "description": "Season whose program to write. Defaults to the season currently in force."
+        },
+        "day": {
+          "name": "Day",
+          "description": "Day to write."
+        },
+        "profile": {
+          "name": "Program",
+          "description": "48 hex characters, e.g. \"55\" × 24 for a full day of T1."
         }
       }
     }
