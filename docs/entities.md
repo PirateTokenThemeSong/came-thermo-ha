@@ -95,9 +95,11 @@ data:
   profile: "000000000000000000000000000000000000000000AAAA00"
 ```
 
-For the circular editor see [The schedule card](schedule-card.md); it also has a
-"copy this day to…" picker, which is just the same service call for several days
-at once.
+For the circular editor see [The schedule card](schedule-card.md): it edits the
+program as a plain **on/off** plan (every "on" slot is written as `level: 3`,
+i.e. T3), has a "copy this day to…" picker, and both are just the same service
+call for several days at once. Use `set_schedule` directly if you want T1 or T2
+bands.
 
 ### Numbers
 

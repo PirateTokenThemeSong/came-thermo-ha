@@ -1,36 +1,37 @@
 # The schedule card
 
-`came-thermo-schedule-card` is a Lovelace card that draws the weekly program of
-the thermostat as the **same circular dial as the official CAME app** — the
-`FlowerView` / `FlowerViewQuarter` widgets, measured pixel by pixel from the app:
+`came-thermo-schedule-card` draws the weekly program of the thermostat as a
+circular dial modelled on the official CAME app — the `FlowerView` /
+`FlowerViewQuarter` widgets, measured pixel by pixel from the app — and keeps it
+deliberately simple: **one temperature, on or off**.
 
-- a radar grid: 24 hour spokes and nine concentric circles;
-- the hour numbers `0…23` upright inside the dial, `0` at the top, clockwise;
-- one ring of **filled cells** per level — **T1 inner, T2 middle, T3 outer** — in
-  the app's colours (mint `#6EE9B0`, yellow `#FBE74D`, orange `#ED742E`). Every
-  slot fills its whole grid cell and the grid is drawn on top, so the coloured
-  area lines up with the spokes and circles instead of floating over them;
+- a radar grid: 24 hour spokes, the numbers ring and the on/off ring;
+- the hour numbers `0…23` upright, **one per cell and centred in it**, `0` at the
+  top, clockwise;
+- **one ring of filled cells**: an hour is either on (T3, `#ED742E`) or off. Every
+  slot fills its whole grid cell and the grid is drawn on top, so the colour
+  lines up with the spokes and circles instead of floating over them;
 - the day name in the middle with `‹ ›` navigation and a **copy** action;
-- idle hours draw nothing, so the grid shows through — exactly like the app;
-- a **15 min** toggle that zooms the arcs to quarter hours, like the app's
+- idle hours draw nothing, so the grid shows through;
+- a **15 min** toggle that zooms the cells to quarter hours, like the app's
   quarter view (`FlowerViewQuarter`).
+
+The card writes **T3** for every "on" slot and **T0** (off) everywhere else, so
+the program it saves is a plain on/off plan. If the thermostat already holds T1
+or T2 slots — set with the phone app — those hours show as *on* and become T3
+the next time you save.
 
 Every cell of the radial is clickable:
 
-- **tap a cell** in the T1, T2 or T3 ring → that 15 minute slot takes that
-  level's colour;
-- **tap the same cell again** → it goes back to off (the grid shows through);
-- **drag** across cells → paints the whole sweep with the level you started on;
-  if you start on a cell that already has that level the sweep *erases* instead;
-- tapping the **inner label ring** (the `0…23` numbers, no level there) uses the
-  level selected in the list below;
-- hovering a cell shows its time and the change in the middle of the dial
-  (`T0 → T2`).
+- **tap an empty cell** → it switches **on** (T3);
+- **tap a filled cell** → it switches **off** again;
+- **drag** across cells → switches the whole sweep the way you started: from an
+  empty cell it fills everything, from a filled cell it clears everything;
+- hovering a cell shows its time and what a tap will do (`on → off`) in the
+  middle of the dial.
 
-The list under the dial (T3 / T2 / T1 / Antifreeze) is the level used for clicks
-on the label ring and for the band form. Typing a plain band — `21:00 → 23:00`,
-`T2`, **Add** — is still the quickest way to say "on from 21:00 to 23:00, then
-off".
+Typing a plain band — `21:00 → 23:00`, **Add** — is still the quickest way to say
+"on from 21:00 to 23:00, then off"; it writes T3 for that range.
 
 **Copy a day:** tap `⧉ copy` in the middle of the dial and the card asks
 `Copy Tue to …` with a picker — another weekday, `Mon – Fri`, `Sat + Sun` or
@@ -79,8 +80,9 @@ bands, so the card works without touching the cloud itself.
 
 ## Colours
 
-The default palette is the one measured on the app. Every colour can be
-overridden per card or in a theme:
+The default palette is the one measured on the app. The card only uses the "on"
+colour (T3); the others are kept for the theme and for the legend of older
+programs:
 
 ```yaml
 type: custom:came-thermo-schedule-card
@@ -99,19 +101,18 @@ card_mod:
     }
 ```
 
-The bands are grid cells (as a fraction of the dial radius): `T1 0.58–0.72`,
-`T2 0.72–0.86`, `T3 0.86–1.0`, on the grid circles
-`0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1.0`. They are snapped onto the
-grid from the values measured on the app, so a filled slot always covers exactly
-one cell.
+The on ring is the cell between `0.72` and `1.0` of the dial radius, on the grid
+circles `0.44, 0.58, 0.72, 1.0`; the numbers sit at `0.51`. They are snapped onto
+the grid from the values measured on the app, so a filled slot always covers
+exactly one cell.
 
 ## Good to know
 
 - The thermostat stores the program **per season**; the chips at the top switch
   between `Winter` and `Summer`. The device only follows the program of the
   season in force, and only while its mode is `auto`.
-- Times are on 15 minute boundaries — that is the granularity of the device.
-  The hour view shows the highest quarter of each hour, like the firmware does.
+- Times are on 15 minute boundaries — that is the granularity of the device. The
+  hour view shows an hour as on as soon as one of its quarters is on.
 - Saving sends one service call per group of days sharing the same bands, so
   "copy to all days" is a single write.
 - Writes are re-read by the integration: if the card snaps back to what it was,
