@@ -95,7 +95,9 @@ data:
   profile: "000000000000000000000000000000000000000000AAAA00"
 ```
 
-For the circular editor see [The schedule card](schedule-card.md).
+For the circular editor see [The schedule card](schedule-card.md); it also has a
+"copy this day to…" picker, which is just the same service call for several days
+at once.
 
 ### Numbers
 

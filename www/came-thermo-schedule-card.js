@@ -113,6 +113,10 @@ const STYLES = `
   .level .name { flex: 1 1 auto; }
   .level .temp { font-variant-numeric: tabular-nums; }
   .form { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .copyrow {
+    display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;
+    padding: 6px; border: 1px dashed rgba(255, 255, 255, 0.22); border-radius: 8px;
+  }
   input[type="time"] {
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 8px; color: var(--ctr-text); padding: 4px 6px; font-size: 0.78rem;
@@ -204,6 +208,15 @@ function programsFromProfiles(profiles, season) {
   return work;
 }
 
+/** Copy `work[from]` onto the given days (the source is left alone). */
+function copyProgram(work, from, targets) {
+  const copy = [...work[from]];
+  for (const day of targets) {
+    if (day !== from) work[day] = [...copy];
+  }
+  return work;
+}
+
 function bandsFromLevels(levels) {
   const bands = [];
   let start = 0;
@@ -238,6 +251,8 @@ class CameThermoScheduleCard extends HTMLElement {
     this._dragging = false;
     this._start = "21:00";
     this._end = "23:00";
+    this._copyOpen = false;
+    this._copyTarget = null;
     this._rendered = false;
     this._signature = "";
   }
@@ -354,6 +369,7 @@ class CameThermoScheduleCard extends HTMLElement {
           </select>
           <button class="btn" data-action="add-band">Add</button>
         </div>
+        ${this._copyOpen ? this._copyRowHtml(day) : ""}
         ${this._error ? `<div class="error">${this._error}</div>` : ""}
         <div class="footer">
           <button class="btn" data-action="quarters" aria-pressed="${this._quarters}">
@@ -444,7 +460,9 @@ class CameThermoScheduleCard extends HTMLElement {
     parts.push(
       `<text class="nav" data-day="${previous}" x="${fmt(CENTER - R * 0.36)}" y="${CENTER + 4}">‹</text>`,
       `<text class="day-name" x="${CENTER}" y="${CENTER + 1}">${label}</text>`,
-      `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">⧉ copy</text>`,
+      `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">${
+        this._copyOpen ? "× close" : "⧉ copy"
+      }</text>`,
       `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`
     );
 
@@ -508,6 +526,9 @@ class CameThermoScheduleCard extends HTMLElement {
         if (element.dataset.input === "end") this._end = element.value;
         if (element.dataset.input === "band-level") {
           this._level = Number(element.value);
+        }
+        if (element.dataset.input === "copy-target") {
+          this._copyTarget = element.value;
         }
       })
     );
@@ -578,6 +599,34 @@ class CameThermoScheduleCard extends HTMLElement {
     this._render();
   }
 
+  _copyRowHtml(day) {
+    const index = DAYS.findIndex(([key]) => key === day);
+    const others = DAYS.filter(([key]) => key !== day);
+    const target = this._copyTarget && this._copyTarget !== day
+      ? this._copyTarget
+      : DAYS[(index + 1) % DAYS.length][0];
+    const option = (value, label) =>
+      `<option value="${value}"${value === target ? " selected" : ""}>${label}</option>`;
+    return `<div class="copyrow">
+      <span class="muted">Copy ${(DAYS[index] || DAYS[0])[1]} to</span>
+      <select data-input="copy-target">
+        ${others.map(([key, label]) => option(key, label)).join("")}
+        ${option("weekdays", "Mon – Fri")}
+        ${option("weekend", "Sat + Sun")}
+        ${option("all", "all days")}
+      </select>
+      <button class="btn primary" data-action="copy-do">Copy</button>
+      <button class="btn" data-action="copy-cancel">×</button>
+    </div>`;
+  }
+
+  _copyTargets(value) {
+    if (value === "weekdays") return DAYS.slice(0, 5).map(([key]) => key);
+    if (value === "weekend") return ["sat", "sun"];
+    if (value === "all") return DAYS.map(([key]) => key);
+    return [value];
+  }
+
   _action(action) {
     const program = this._work[this._day];
     if (action === "quarters") {
@@ -586,7 +635,22 @@ class CameThermoScheduleCard extends HTMLElement {
       return;
     }
     if (action === "copy") {
-      for (const [day] of DAYS) this._work[day] = [...program];
+      this._copyOpen = !this._copyOpen;
+      this._render();
+      return;
+    }
+    if (action === "copy-cancel") {
+      this._copyOpen = false;
+      this._render();
+      return;
+    }
+    if (action === "copy-do") {
+      const select = this.shadowRoot.querySelector('[data-input="copy-target"]');
+      const target = (select && select.value) || this._copyTarget || "all";
+      copyProgram(this._work, this._day, this._copyTargets(target));
+      this._copyTarget = target;
+      this._copyOpen = false;
+      this._error = "";
       this._dirty = true;
       this._render();
       return;
@@ -685,6 +749,7 @@ window.cameThermoSchedule = {
   decodeProfile,
   encodeProfile,
   programsFromProfiles,
+  copyProgram,
   bandsFromLevels,
   arcPath,
   BANDS,

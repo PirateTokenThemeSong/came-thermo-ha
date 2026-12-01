@@ -13,8 +13,14 @@ globalThis.window = globalThis;
 const url = new URL("../www/came-thermo-schedule-card.js", import.meta.url);
 await import(url.href);
 
-const { decodeProfile, encodeProfile, bandsFromLevels, arcPath, programsFromProfiles } =
-  window.cameThermoSchedule;
+const {
+  decodeProfile,
+  encodeProfile,
+  bandsFromLevels,
+  arcPath,
+  programsFromProfiles,
+  copyProgram,
+} = window.cameThermoSchedule;
 
 // ---------------------------------------------------------------- the format
 const empty = "0".repeat(48);
@@ -58,6 +64,27 @@ assert.deepEqual(
   new Array(96).fill(0),
   "a missing season is all off"
 );
+
+// ------------------------------------------------------------- copy a day
+const source = decodeProfile("0" * 36 + "AA" * 5 + "00"); // 18:00 – 23:00 T2
+const work = {
+  mon: [...source],
+  tue: new Array(96).fill(0),
+  wed: new Array(96).fill(1),
+  thu: new Array(96).fill(0),
+  fri: new Array(96).fill(0),
+  sat: new Array(96).fill(0),
+  sun: new Array(96).fill(0),
+};
+copyProgram(work, "mon", ["tue", "fri"]);
+assert.deepEqual(work.tue, source, "copied onto tue");
+assert.deepEqual(work.fri, source, "copied onto fri");
+assert.notEqual(work.tue, work.mon, "the copy is a separate array");
+assert.deepEqual(work.mon, source, "the source is untouched");
+assert.deepEqual(work.wed, new Array(96).fill(1), "other days are untouched");
+// Copying onto the source itself is a no-op, not a wipe.
+copyProgram(work, "mon", ["mon"]);
+assert.deepEqual(work.mon, source);
 
 // -------------------------------------------------------------- the geometry
 // Values measured on the official app's dial screenshot.

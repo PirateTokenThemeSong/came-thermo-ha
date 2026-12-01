@@ -17,6 +17,11 @@ Editing: tap a level in the list (T3 / T2 / T1 / Antifreeze) to pick the paint,
 then tap or drag on the dial. Or type a plain band — `21:00 → 23:00`, `T2`,
 **Add** — which is the quickest way to say "on from 21:00 to 23:00, then off".
 
+**Copy a day:** tap `⧉ copy` in the middle of the dial and the card asks
+`Copy Tue to …` with a picker — another weekday, `Mon – Fri`, `Sat + Sun` or
+`all days` — plus a **Copy** button. The copy is local (the dial switches
+immediately, **Save** enables): nothing reaches the thermostat until you save.
+
 Everything is written with the `came_thermo.set_schedule` service, so the same
 thing is available to automations and scripts (see
 [Entities and usage](entities.md#weekly-program)).
