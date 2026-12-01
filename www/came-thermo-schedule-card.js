@@ -9,8 +9,9 @@
  *     the on/off ring
  *   - the hour numbers (0…23) upright, one per cell, centred in it, 0 at the
  *     top and clockwise
- *   - one ring of filled cells: a slot is either on (T3, #ED742E) or off, so the
- *     card is a plain "on from 21:00 to 23:00" editor
+ *   - two rings of the same thickness: the inner one is grey (off, #8F8F8F) and
+ *     the outer one orange (on, T3 #ED742E), so the card is a plain
+ *     "on from 21:00 to 23:00" editor
  *   - the day name in the middle with ‹ › navigation and a "copy" action
  *
  * Tap a cell to switch it on, tap it again to switch it off; drag to sweep.
@@ -48,16 +49,17 @@ const SLOTS = DAYS.reduce((acc, [day], index) => {
 const R = 104;
 const CENTER = 120;
 const GRID_INNER = 0.44; // innermost grid circle / where the spokes start
-// Circles: the numbers ring (0.44 – 0.58) and the single on/off ring (0.72 – 1).
-const GRID_CIRCLES = [0.44, 0.58, 0.72, 1.0];
+// Circles: the numbers ring, the "off" ring and the "on" ring.
+const GRID_CIRCLES = [0.44, 0.58, 0.79, 1.0];
 const LABEL_RADIUS = 0.51; // centre of the numbers ring
-// The card switches one level on and off, so there is a single ring of cells.
-const BAND = [0.72, 1.0];
+// Two rings of the same thickness: grey = off, orange = on.
+const OFF_BAND = [0.58, 0.79];
+const ON_BAND = [0.79, 1.0];
 const COLORS = {
-  0: "#8F8F8F", // T0 / antifreeze, only shown in the legend
+  0: "#8F8F8F", // T0 / antifreeze: the "off" fill
   1: "#6EE9B0",
   2: "#FBE74D",
-  3: "#ED742E",
+  3: "#ED742E", // the "on" fill
 };
 
 const STYLES = `
@@ -71,6 +73,8 @@ const STYLES = `
     --ctr-t1: var(--ctr-color-t1, #6EE9B0);
     --ctr-t2: var(--ctr-color-t2, #FBE74D);
     --ctr-t3: var(--ctr-color-t3, #ED742E);
+    --ctr-on: var(--ctr-color-on, #ED742E);
+    --ctr-off: var(--ctr-color-off, #8F8F8F);
     --ctr-accent: var(--primary-color, #4FC3F7);
   }
   * { box-sizing: border-box; }
@@ -101,13 +105,9 @@ const STYLES = `
   .now { stroke: var(--ctr-text); stroke-width: 1.2; stroke-linecap: round; opacity: 0.55; }
   .hover { fill: var(--ctr-text); fill-opacity: 0.10; pointer-events: none; }
   .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
-  .legend {
-    display: flex; align-items: center; gap: 8px; margin: 6px 0 2px;
-    padding: 2px 2px; font-size: 0.82rem;
-  }
-  .legend .name { flex: 0 0 auto; }
+  .legend { display: flex; align-items: center; gap: 18px; margin: 6px 0 2px; font-size: 0.82rem; }
+  .legend .item { display: flex; align-items: center; gap: 6px; }
   .legend .temp { font-variant-numeric: tabular-nums; }
-  .legend .hint { flex: 1 1 auto; text-align: right; color: var(--ctr-label); font-size: 0.74rem; }
   .form { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
   .copyrow {
     display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;
@@ -405,17 +405,19 @@ class CameThermoScheduleCard extends HTMLElement {
       const chunk = program.slice(slot * perSlot, slot * perSlot + perSlot);
       // The hour dial is on as soon as one of its quarters is on.
       const on = this._quarters ? chunk[0] > 0 : chunk.some((level) => level > 0);
-      if (!on) continue;
+      const band = on ? ON_BAND : OFF_BAND;
       const a0 = slot * span + gap;
       const a1 = (slot + 1) * span - gap;
       parts.push(
-        `<path class="cell" d="${sectorPath(
-          R * BAND[0],
-          R * BAND[1],
+        `<path class="cell${on ? " on" : " off"}" d="${sectorPath(
+          R * band[0],
+          R * band[1],
           a0,
           Math.max(a0, a1)
-        )}" fill="${COLORS[ON_LEVEL]}" data-quarter="${slot * perSlot}">
-           <title>on ${fmtQuarter(slot * perSlot)}–${fmtQuarter(
+        )}" fill="${
+          on ? `var(--ctr-color-on, ${COLORS[ON_LEVEL]})` : `var(--ctr-color-off, ${COLORS[0]})`
+        }" data-quarter="${slot * perSlot}">
+           <title>${on ? "on" : "off"} ${fmtQuarter(slot * perSlot)}–${fmtQuarter(
              (slot + 1) * perSlot
            )}</title></path>`
       );
@@ -494,17 +496,22 @@ class CameThermoScheduleCard extends HTMLElement {
       aria-label="Weekly program dial">${parts.join("")}</svg>`;
   }
 
-  /** Legend of the single level the card writes: on = T3, off = nothing. */
+  /** Legend of the two rings: on (T3) and off. */
   _legendHtml(levels) {
     const state = this._stateObj();
     const active = !state || state.attributes.season === this._season;
     const temperature = active ? levels[`T${ON_LEVEL}`] : null;
     const amount = temperature != null ? `${temperature}°` : "–";
-    return `<div class="legend" style="color:${COLORS[ON_LEVEL]}">
-        <span class="dot" style="background:${COLORS[ON_LEVEL]}"></span>
-        <span class="name">T${ON_LEVEL}</span>
-        <span class="temp">${amount}</span>
-        <span class="hint">on / off</span>
+    return `<div class="legend">
+        <span class="item" style="color:${COLORS[ON_LEVEL]}">
+          <span class="dot" style="background:${COLORS[ON_LEVEL]}"></span>
+          <span class="name">T${ON_LEVEL}</span>
+          <span class="temp">${amount}</span>
+        </span>
+        <span class="item" style="color:${COLORS[0]}">
+          <span class="dot" style="background:${COLORS[0]}"></span>
+          <span class="name">off</span>
+        </span>
       </div>`;
   }
 
@@ -812,7 +819,8 @@ window.cameThermoSchedule = {
   bandsFromLevels,
   arcPath,
   ON_LEVEL,
-  BAND,
+  OFF_BAND,
+  ON_BAND,
   COLORS,
   GRID_CIRCLES,
   R,

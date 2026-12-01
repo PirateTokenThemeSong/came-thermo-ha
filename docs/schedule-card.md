@@ -5,14 +5,14 @@ circular dial modelled on the official CAME app — the `FlowerView` /
 `FlowerViewQuarter` widgets, measured pixel by pixel from the app — and keeps it
 deliberately simple: **one temperature, on or off**.
 
-- a radar grid: 24 hour spokes, the numbers ring and the on/off ring;
+- a radar grid: 24 hour spokes, the numbers ring and the two state rings;
 - the hour numbers `0…23` upright, **one per cell and centred in it**, `0` at the
   top, clockwise;
-- **one ring of filled cells**: an hour is either on (T3, `#ED742E`) or off. Every
-  slot fills its whole grid cell and the grid is drawn on top, so the colour
-  lines up with the spokes and circles instead of floating over them;
+- **two rings of the same thickness**: the inner one is grey (**off**, `#8F8F8F`)
+  and the outer one orange (**on**, T3 `#ED742E`), so every hour always shows its
+  state. Every slot fills its whole grid cell and the grid is drawn on top, so
+  the colour lines up with the spokes and circles instead of floating over them;
 - the day name in the middle with `‹ ›` navigation and a **copy** action;
-- idle hours draw nothing, so the grid shows through;
 - a **15 min** toggle that zooms the cells to quarter hours, like the app's
   quarter view (`FlowerViewQuarter`).
 
@@ -80,9 +80,8 @@ bands, so the card works without touching the cloud itself.
 
 ## Colours
 
-The default palette is the one measured on the app. The card only uses the "on"
-colour (T3); the others are kept for the theme and for the legend of older
-programs:
+The default palette is the one measured on the app. The card uses two of them —
+the "on" colour (T3) and the grey for "off":
 
 ```yaml
 type: custom:came-thermo-schedule-card
@@ -94,17 +93,15 @@ card_mod:
       --ctr-color-grid: "#4C5F6A";
       --ctr-color-label: "#899CA6";       /* the 0…23 numbers */
       --ctr-color-text: "#FFFFFF";
-      --ctr-color-t0: "#8F8F8F";          /* antifreeze */
-      --ctr-color-t1: "#6EE9B0";
-      --ctr-color-t2: "#FBE74D";
-      --ctr-color-t3: "#ED742E";
+      --ctr-color-on: "#ED742E";          /* on ring */
+      --ctr-color-off: "#8F8F8F";         /* off ring */
     }
 ```
 
-The on ring is the cell between `0.72` and `1.0` of the dial radius, on the grid
-circles `0.44, 0.58, 0.72, 1.0`; the numbers sit at `0.51`. They are snapped onto
-the grid from the values measured on the app, so a filled slot always covers
-exactly one cell.
+The rings are the cells `0.58–0.79` (off) and `0.79–1.0` (on) of the dial
+radius, on the grid circles `0.44, 0.58, 0.79, 1.0`; the numbers sit at `0.51`.
+They are snapped onto the grid from the values measured on the app, so a filled
+slot always covers exactly one cell and the two rings are the same size.
 
 ## Good to know
 

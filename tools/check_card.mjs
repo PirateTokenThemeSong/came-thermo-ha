@@ -23,7 +23,8 @@ const {
   sectorPath,
   arcPath,
   ON_LEVEL,
-  BAND,
+  OFF_BAND,
+  ON_BAND,
   COLORS,
   GRID_CIRCLES,
   R,
@@ -96,8 +97,15 @@ assert.deepEqual(work.mon, source);
 // ------------------------------------------------------------ the on/off dial
 assert.equal(ON_LEVEL, 3, "the card writes T3 for every on slot");
 assert.equal(COLORS[ON_LEVEL], "#ED742E");
-assert.deepEqual(BAND, [0.72, 1.0], "one ring of cells");
-for (const edge of BAND) {
+// Two rings of the same thickness: off inside, on outside.
+assert.deepEqual(OFF_BAND, [0.58, 0.79]);
+assert.deepEqual(ON_BAND, [0.79, 1.0]);
+assert.ok(
+  Math.abs(OFF_BAND[1] - OFF_BAND[0] - (ON_BAND[1] - ON_BAND[0])) < 1e-9,
+  "the off and on rings have to be the same size"
+);
+assert.equal(ON_BAND[0], OFF_BAND[1], "no gap between the rings");
+for (const edge of [...OFF_BAND, ...ON_BAND]) {
   assert.ok(
     GRID_CIRCLES.some((circle) => Math.abs(circle - edge) < 1e-9),
     `band edge ${edge} is not on a grid circle`
@@ -106,17 +114,19 @@ for (const edge of BAND) {
 assert.equal(GRID_CIRCLES.length, 4, "numbers ring + on/off ring");
 assert.deepEqual([...GRID_CIRCLES].sort((a, b) => a - b), GRID_CIRCLES);
 
-// Every cell of a full dial is a finite, closed path.
-for (let quarter = 0; quarter < 96; quarter++) {
-  const a0 = quarter * 3.75;
-  const cell = sectorPath(R * BAND[0], R * BAND[1], a0, a0 + 3.75);
-  assert.ok(cell.startsWith("M") && cell.endsWith("Z"), `bad cell at ${quarter}`);
-  assert.ok(!/NaN|Infinity/.test(cell), `non-finite cell at ${quarter}`);
+// Every cell of both rings is a finite, closed path.
+for (const band of [OFF_BAND, ON_BAND]) {
+  for (let quarter = 0; quarter < 96; quarter++) {
+    const a0 = quarter * 3.75;
+    const cell = sectorPath(R * band[0], R * band[1], a0, a0 + 3.75);
+    assert.ok(cell.startsWith("M") && cell.endsWith("Z"), `bad cell at ${quarter}`);
+    assert.ok(!/NaN|Infinity/.test(cell), `non-finite cell at ${quarter}`);
+  }
 }
 assert.ok(arcPath(R * 0.5, 0, 15).startsWith("M"));
 
 // 0h is at the top and the dial runs clockwise.
-const start = sectorPath(R * BAND[0], R * BAND[1], 0, 3.75)
+const start = sectorPath(R * ON_BAND[0], R * ON_BAND[1], 0, 3.75)
   .match(/M([\d.-]+),([\d.-]+)/)
   .slice(1)
   .map(Number);
