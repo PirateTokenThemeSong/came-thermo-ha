@@ -134,7 +134,8 @@ const STYLES = `
     font-family: inherit; cursor: pointer;
   }
   .btn.primary { background: var(--ctr-accent); border-color: var(--ctr-accent); color: #0b2233; font-weight: 500; }
-  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn:disabled { opacity: 0.3; cursor: default; }
+  .btn.primary:not(:disabled) { box-shadow: 0 0 0 1px var(--ctr-accent); }
   .footer { display: flex; gap: 6px; align-items: center; margin-top: 8px; justify-content: flex-end; }
   .muted { color: var(--ctr-label); font-size: 0.74rem; }
   .error { color: var(--error-color, #ff8a80); font-size: 0.74rem; }
@@ -301,11 +302,17 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   setConfig(config) {
+    const previous = this._config || {};
     this._config = { ...(config || {}) };
-    this._work = null;
-    this._dirty = false;
+    // Home Assistant re-runs setConfig whenever it rebuilds the dashboard: keep
+    // the work in progress unless the card now points at another entity.
+    if (this._config.entity !== previous.entity) {
+      this._work = null;
+      this._dirty = false;
+      this._day = null;
+    }
+    if (this._config.season) this._season = this._config.season;
     this._rendered = false;
-    if (config.season) this._season = config.season;
     this._render();
   }
 
@@ -504,6 +511,7 @@ class CameThermoScheduleCard extends HTMLElement {
       svg.addEventListener("pointerdown", (event) => this._pointerDown(event));
       svg.addEventListener("pointermove", (event) => this._pointerMove(event));
       svg.addEventListener("pointerup", (event) => this._pointerUp(event));
+      svg.addEventListener("click", (event) => this._clickFallback(event));
       svg.addEventListener("pointerleave", () => this._endGesture());
       svg.addEventListener("pointercancel", () => this._endGesture());
     }
@@ -555,6 +563,15 @@ class CameThermoScheduleCard extends HTMLElement {
 
   _pointerUp(event) {
     this._endGesture();
+  }
+
+  /** Toggle on a plain click when the pointer events did not handle it. */
+  _clickFallback(event) {
+    if (Date.now() - (this._lastPaint || 0) < 800) return;
+    const hour = this._hourFromEvent(event);
+    if (hour === null) return;
+    this._dragOn = !this._hourIsOn(hour);
+    this._applyTo(this._dragOn, hour, hour);
   }
 
   _endGesture() {
@@ -620,6 +637,7 @@ class CameThermoScheduleCard extends HTMLElement {
         this._setHour(program, (hour + HOURS) % HOURS, value);
       }
     }
+    this._lastPaint = Date.now();
     this._dirty = true;
     this._render();
   }
