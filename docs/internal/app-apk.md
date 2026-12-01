@@ -86,11 +86,16 @@ fraction of the outer dial radius.
 | T0 (antifreeze) | not drawn on the dial; legend only, `#8F8F8F` |
 | Centre | day name (uppercase, white), `‹ ›` chevrons at `±0.36 R`, "copy" below |
 
-So the level is encoded by the **radius** of the arc, not by stacking: an hour
-at T2 only fills the middle band, an hour at T0 fills nothing and the grid shows
-through. Arcs have rounded caps and run continuously over consecutive hours of
-the same level. The quarter view uses the same three bands but one short segment
-per 15 minutes.
+So the level is encoded by the **radius** of the filled cell, not by stacking: an
+hour at T2 only fills the middle band, an hour at T0 fills nothing and the grid
+shows through. The fill is butt-ended on the hour spokes and the **grid is drawn
+on top**, so a run of hours in the same level reads as a row of cells cut by the
+spokes. The quarter view uses the same three bands with one short cell per 15
+minutes.
+
+The card snaps the measured band edges onto its own grid circles
+(`0.58/0.72/0.86/1.0` on `0.44…1.0` step `0.07`) instead of using the raw
+measured values, so a filled slot covers exactly one cell.
 
 ## The wire format, and where it comes from
 

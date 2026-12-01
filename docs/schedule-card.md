@@ -6,16 +6,31 @@ the thermostat as the **same circular dial as the official CAME app** — the
 
 - a radar grid: 24 hour spokes and nine concentric circles;
 - the hour numbers `0…23` upright inside the dial, `0` at the top, clockwise;
-- one arc per level, each on its own radius: **T1 inner, T2 middle, T3 outer**,
-  in the app's colours (mint `#6EE9B0`, yellow `#FBE74D`, orange `#ED742E`);
+- one ring of **filled cells** per level — **T1 inner, T2 middle, T3 outer** — in
+  the app's colours (mint `#6EE9B0`, yellow `#FBE74D`, orange `#ED742E`). Every
+  slot fills its whole grid cell and the grid is drawn on top, so the coloured
+  area lines up with the spokes and circles instead of floating over them;
 - the day name in the middle with `‹ ›` navigation and a **copy** action;
 - idle hours draw nothing, so the grid shows through — exactly like the app;
 - a **15 min** toggle that zooms the arcs to quarter hours, like the app's
   quarter view (`FlowerViewQuarter`).
 
-Editing: tap a level in the list (T3 / T2 / T1 / Antifreeze) to pick the paint,
-then tap or drag on the dial. Or type a plain band — `21:00 → 23:00`, `T2`,
-**Add** — which is the quickest way to say "on from 21:00 to 23:00, then off".
+Every cell of the radial is clickable:
+
+- **tap a cell** in the T1, T2 or T3 ring → that 15 minute slot takes that
+  level's colour;
+- **tap the same cell again** → it goes back to off (the grid shows through);
+- **drag** across cells → paints the whole sweep with the level you started on;
+  if you start on a cell that already has that level the sweep *erases* instead;
+- tapping the **inner label ring** (the `0…23` numbers, no level there) uses the
+  level selected in the list below;
+- hovering a cell shows its time and the change in the middle of the dial
+  (`T0 → T2`).
+
+The list under the dial (T3 / T2 / T1 / Antifreeze) is the level used for clicks
+on the label ring and for the band form. Typing a plain band — `21:00 → 23:00`,
+`T2`, **Add** — is still the quickest way to say "on from 21:00 to 23:00, then
+off".
 
 **Copy a day:** tap `⧉ copy` in the middle of the dial and the card asks
 `Copy Tue to …` with a picker — another weekday, `Mon – Fri`, `Sat + Sun` or
@@ -84,10 +99,11 @@ card_mod:
     }
 ```
 
-The band radii (as a fraction of the dial radius) are `T1 0.58–0.71`,
-`T2 0.76–0.885`, `T3 0.885–1.005`; the grid circles are at
-`0.44, 0.505, 0.573, 0.637, 0.71, 0.772, 0.843, 0.905, 0.978`. They are the
-values measured on the app, so the dial lines up with what you see on the phone.
+The bands are grid cells (as a fraction of the dial radius): `T1 0.58–0.72`,
+`T2 0.72–0.86`, `T3 0.86–1.0`, on the grid circles
+`0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1.0`. They are snapped onto the
+grid from the values measured on the app, so a filled slot always covers exactly
+one cell.
 
 ## Good to know
 

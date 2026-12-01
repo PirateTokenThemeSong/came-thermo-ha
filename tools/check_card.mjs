@@ -20,6 +20,9 @@ const {
   arcPath,
   programsFromProfiles,
   copyProgram,
+  bandFromRadius,
+  clickMode,
+  sectorPath,
 } = window.cameThermoSchedule;
 
 // ---------------------------------------------------------------- the format
@@ -86,14 +89,35 @@ assert.deepEqual(work.wed, new Array(96).fill(1), "other days are untouched");
 copyProgram(work, "mon", ["mon"]);
 assert.deepEqual(work.mon, source);
 
+// ------------------------------------------------------- clicking the dial
+// The ring under the pointer picks the level; the label ring returns 0.
+assert.equal(bandFromRadius(0.65), 1, "inner ring is T1");
+assert.equal(bandFromRadius(0.79), 2, "middle ring is T2");
+assert.equal(bandFromRadius(0.93), 3, "outer ring is T3");
+assert.equal(bandFromRadius(0.5), 0, "the label ring is not a band");
+assert.equal(bandFromRadius(1.03), 0, "outside the dial is not a band");
+// Clicking a slot that already has that level clears it.
+assert.equal(clickMode(0, 2), "paint", "empty slot gets painted");
+assert.equal(clickMode(1, 2), "paint", "another level is repainted");
+assert.equal(clickMode(2, 2), "erase", "same level clears the slot");
+
 // -------------------------------------------------------------- the geometry
 // Values measured on the official app's dial screenshot.
 const { BANDS, COLORS, GRID_CIRCLES, R } = window.cameThermoSchedule;
 assert.deepEqual(Object.keys(BANDS), ["1", "2", "3"], "T1, T2 and T3 bands");
-assert.ok(BANDS[1][1] < BANDS[2][0], "T1 sits inside T2");
-assert.ok(BANDS[2][1] <= BANDS[3][0] + 0.005, "T2 sits inside T3");
-assert.ok(BANDS[3][1] > 1, "T3 overlaps the outermost grid circle, like the app");
+assert.equal(BANDS[1][1], BANDS[2][0], "T1 and T2 share a grid circle");
+assert.equal(BANDS[2][1], BANDS[3][0], "T2 and T3 share a grid circle");
+assert.equal(BANDS[3][1], 1, "T3 is flush with the outer circle");
 assert.equal(GRID_CIRCLES.length, 9);
+// The bands are grid cells: every band edge has to be a grid circle.
+for (const level of [1, 2, 3]) {
+  for (const edge of BANDS[level]) {
+    assert.ok(
+      GRID_CIRCLES.some((circle) => Math.abs(circle - edge) < 1e-9),
+      `band ${level} edge ${edge} is not on a grid circle`
+    );
+  }
+}
 assert.deepEqual([...GRID_CIRCLES].sort((a, b) => a - b), GRID_CIRCLES);
 assert.equal(COLORS[1], "#6EE9B0");
 assert.equal(COLORS[2], "#FBE74D");
@@ -112,6 +136,11 @@ for (let hour = 0; hour < 24; hour++) {
   }
 }
 assert.equal(arcs, 72);
+
+// The hover highlight is a filled annulus sector covering one slot column.
+const sector = sectorPath(46, 104.5, 84 * 3.75 + 0.4, 85 * 3.75 - 0.4);
+assert.ok(sector.startsWith("M") && sector.endsWith("Z"));
+assert.ok(!/NaN|Infinity/.test(sector));
 
 // 0h is at the top and the dial runs clockwise.
 const start = arcPath(100, 0, 15).match(/M([\d.-]+),([\d.-]+)/).slice(1).map(Number);

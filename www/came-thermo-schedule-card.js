@@ -47,15 +47,15 @@ const SLOTS = DAYS.reduce((acc, [day], index) => {
 const R = 104;
 const CENTER = 120;
 const GRID_INNER = 0.44; // innermost grid circle / where the spokes start
-// Radii of the nine concentric circles, measured on the app's dial.
-const GRID_CIRCLES = [0.44, 0.505, 0.573, 0.637, 0.71, 0.772, 0.843, 0.905, 0.978];
+// Radii of the nine concentric circles. The level bands are exactly grid cells,
+// so a filled slot always lines up with the grid instead of floating over it.
+const GRID_CIRCLES = [0.44, 0.51, 0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1.0];
 const LABEL_RADIUS = 0.505; // where the hour numbers sit
-// Radius range of each level's arc. T3 sits a hair outside the last grid circle,
-// exactly like in the app.
+// Radius range of each level's cell: T1 inner, T2 middle, T3 outer.
 const BANDS = {
-  1: [0.58, 0.71],
-  2: [0.76, 0.885],
-  3: [0.885, 1.005],
+  1: [0.58, 0.72],
+  2: [0.72, 0.86],
+  3: [0.86, 1.0],
 };
 const COLORS = {
   0: "#8F8F8F", // T0 / antifreeze, only shown in the legend
@@ -96,11 +96,14 @@ const STYLES = `
   svg { width: 100%; height: auto; display: block; }
   .grid { fill: none; stroke: var(--ctr-grid); stroke-width: 0.55; }
   .hour-label { fill: var(--ctr-label); font-size: 6.4px; text-anchor: middle; font-family: inherit; }
-  .arc { cursor: pointer; }
+  .cell { cursor: pointer; }
   .day-name { fill: var(--ctr-text); font-size: 15px; font-weight: 600; text-anchor: middle; letter-spacing: 0.5px; }
   .day-sub { fill: var(--ctr-accent); font-size: 7px; text-anchor: middle; cursor: pointer; font-family: inherit; }
+  .center-time { fill: var(--ctr-text); font-size: 9px; text-anchor: middle; font-weight: 500; }
+  .center-level { fill: var(--ctr-label); font-size: 6.6px; text-anchor: middle; }
   .nav { fill: var(--ctr-text); font-size: 12px; text-anchor: middle; cursor: pointer; }
   .now { stroke: var(--ctr-text); stroke-width: 1.2; stroke-linecap: round; opacity: 0.55; }
+  .hover { fill: var(--ctr-text); fill-opacity: 0.10; pointer-events: none; }
   .levels { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 2px; }
   .level {
     display: flex; align-items: center; gap: 8px; width: 100%; background: none;
@@ -208,6 +211,36 @@ function programsFromProfiles(profiles, season) {
   return work;
 }
 
+/** Filled annulus sector, used for the hover highlight. */
+function sectorPath(inner, outer, a0, a1) {
+  const [ox0, oy0] = point(outer, a0);
+  const [ox1, oy1] = point(outer, a1);
+  const [ix1, iy1] = point(inner, a1);
+  const [ix0, iy0] = point(inner, a0);
+  const large = a1 - a0 > 180 ? 1 : 0;
+  return [
+    `M${fmt(ox0)},${fmt(oy0)}`,
+    `A${fmt(outer)},${fmt(outer)} 0 ${large} 1 ${fmt(ox1)},${fmt(oy1)}`,
+    `L${fmt(ix1)},${fmt(iy1)}`,
+    `A${fmt(inner)},${fmt(inner)} 0 ${large} 0 ${fmt(ix0)},${fmt(iy0)}`,
+    "Z",
+  ].join(" ");
+}
+
+/** Level of the ring at `distance` (in dial radii): T1, T2, T3, or 0 elsewhere. */
+function bandFromRadius(distance) {
+  for (const level of [1, 2, 3]) {
+    const [lo, hi] = BANDS[level];
+    if (distance >= lo - 0.02 && distance <= hi + 0.02) return level;
+  }
+  return 0;
+}
+
+/** How a click behaves on a slot: the same level clears it, anything else paints. */
+function clickMode(current, level) {
+  return current === level ? "erase" : "paint";
+}
+
 /** Copy `work[from]` onto the given days (the source is left alone). */
 function copyProgram(work, from, targets) {
   const copy = [...work[from]];
@@ -253,6 +286,9 @@ class CameThermoScheduleCard extends HTMLElement {
     this._end = "23:00";
     this._copyOpen = false;
     this._copyTarget = null;
+    this._hover = null;
+    this._dragLevel = 0;
+    this._dragErase = false;
     this._rendered = false;
     this._signature = "";
   }
@@ -389,7 +425,49 @@ class CameThermoScheduleCard extends HTMLElement {
   _dialSvg(program, day, today) {
     const parts = [];
 
-    // Radar grid: concentric circles + one spoke per hour.
+    // 1. Coloured cells. Every slot fills its whole grid cell with a butt-ended
+    //    sector, so the fill lines up with the grid instead of floating over it.
+    const slots = this._quarters ? QUARTERS : HOURS;
+    const perSlot = QUARTERS / slots;
+    const span = 360 / slots;
+    // The quarter view keeps a hairline gap between slots so they read as tiles.
+    const gap = this._quarters ? 0.45 : 0;
+    for (let slot = 0; slot < slots; slot++) {
+      const chunk = program.slice(slot * perSlot, slot * perSlot + perSlot);
+      // The hour dial shows the highest quarter of the hour, like the firmware.
+      const level = this._quarters ? chunk[0] : Math.max(...chunk);
+      const band = BANDS[level];
+      if (!band) continue;
+      const a0 = slot * span + gap;
+      const a1 = (slot + 1) * span - gap;
+      parts.push(
+        `<path class="cell" d="${sectorPath(
+          R * band[0],
+          R * band[1],
+          a0,
+          Math.max(a0, a1)
+        )}" fill="${COLORS[level]}" data-quarter="${slot * perSlot}">
+           <title>T${level} ${fmtQuarter(slot * perSlot)}–${fmtQuarter(
+             (slot + 1) * perSlot
+           )}</title></path>`
+      );
+    }
+
+    // 2. Hover highlight of the slot under the pointer.
+    parts.push(
+      `<path class="hover" id="hover" d="${
+        this._hover
+          ? sectorPath(
+              R * GRID_INNER,
+              R,
+              this._hover.quarter * DEG + 0.4,
+              (this._hover.quarter + 1) * DEG - 0.4
+            )
+          : ""
+      }"></path>`
+    );
+
+    // 3. Grid on top, so every coloured cell keeps its edges.
     for (const radius of GRID_CIRCLES) {
       parts.push(
         `<circle class="grid" cx="${CENTER}" cy="${CENTER}" r="${fmt(R * radius)}"></circle>`
@@ -398,13 +476,13 @@ class CameThermoScheduleCard extends HTMLElement {
     for (let hour = 0; hour < HOURS; hour++) {
       const angle = hour * 15;
       const [x0, y0] = point(R * GRID_INNER, angle);
-      const [x1, y1] = point(R * GRID_CIRCLES[GRID_CIRCLES.length - 1], angle);
+      const [x1, y1] = point(R, angle);
       parts.push(
         `<line class="grid" x1="${fmt(x0)}" y1="${fmt(y0)}" x2="${fmt(x1)}" y2="${fmt(y1)}"></line>`
       );
     }
 
-    // Hour numbers: upright, 0 at the top, clockwise.
+    // 4. Hour numbers: upright, 0 at the top, clockwise.
     for (let hour = 0; hour < HOURS; hour++) {
       const [x, y] = point(R * LABEL_RADIUS, hour * 15);
       parts.push(
@@ -412,47 +490,18 @@ class CameThermoScheduleCard extends HTMLElement {
       );
     }
 
-    // One arc per run of equal levels, in the radius band of that level: the run
-    // is continuous with rounded caps, exactly like the app draws a programme.
-    const slots = this._quarters ? QUARTERS : HOURS;
-    const perSlot = QUARTERS / slots;
-    const perSlotLevels = [];
-    for (let slot = 0; slot < slots; slot++) {
-      const chunk = program.slice(slot * perSlot, slot * perSlot + perSlot);
-      // The hour dial shows the highest quarter of the hour, like the firmware.
-      perSlotLevels.push(this._quarters ? chunk[0] : Math.max(...chunk));
-    }
-    const gap = this._quarters ? 0.6 : 1.0;
-    for (let slot = 0; slot < slots; slot++) {
-      const level = perSlotLevels[slot];
-      if (!level) continue;
-      let last = slot;
-      while (last + 1 < slots && perSlotLevels[last + 1] === level) last++;
-      const [lo, hi] = BANDS[level];
-      const a0 = slot * (360 / slots) + gap;
-      const a1 = (last + 1) * (360 / slots) - gap;
-      parts.push(
-        `<path class="arc" d="${arcPath(R * ((lo + hi) / 2), a0, Math.max(a0, a1))}"
-           stroke="${COLORS[level]}" stroke-width="${fmt(R * (hi - lo))}"
-           stroke-linecap="${this._quarters ? "butt" : "round"}" fill="none"
-           data-quarter="${slot * perSlot}">
-           <title>T${level} ${fmtQuarter(slot * perSlot)}–${fmtQuarter((last + 1) * perSlot)}</title></path>`
-      );
-      slot = last;
-    }
-
-    // "Now" marker on today's dial.
+    // 5. "Now" marker on today's dial.
     if (day === today) {
       const now = new Date();
       const angle = (now.getHours() * 4 + Math.floor(now.getMinutes() / 15)) * DEG;
-      const [x0, y0] = point(R * 0.978, angle);
-      const [x1, y1] = point(R * 1.045, angle);
+      const [x0, y0] = point(R, angle);
+      const [x1, y1] = point(R * 1.05, angle);
       parts.push(
         `<line class="now" x1="${fmt(x0)}" y1="${fmt(y0)}" x2="${fmt(x1)}" y2="${fmt(y1)}"></line>`
       );
     }
 
-    // Centre: day name with ‹ › navigation, like the app.
+    // 6. Centre: day name with ‹ › navigation, like the app.
     const index = DAYS.findIndex(([key]) => key === day);
     const previous = DAYS[(index + DAYS.length - 1) % DAYS.length][0];
     const next = DAYS[(index + 1) % DAYS.length][0];
@@ -463,7 +512,13 @@ class CameThermoScheduleCard extends HTMLElement {
       `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">${
         this._copyOpen ? "× close" : "⧉ copy"
       }</text>`,
-      `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`
+      `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`,
+      `<text class="center-time" id="center-time" x="${CENTER}" y="${CENTER + 27}">${
+        this._hover ? fmtQuarter(this._hover.quarter) : "00:00 – 24:00"
+      }</text>`,
+      `<text class="center-level" id="center-level" x="${CENTER}" y="${CENTER + 37}">${
+        this._hover ? this._hoverLabel(program) : "tap a cell to paint"
+      }</text>`
     );
 
     return `<svg viewBox="0 0 ${CENTER * 2} ${CENTER * 2}" role="img"
@@ -496,6 +551,7 @@ class CameThermoScheduleCard extends HTMLElement {
       element.addEventListener("click", () => {
         this._day = element.dataset.day;
         this._paint = null;
+        this._hover = null;
         this._render();
       })
     );
@@ -507,6 +563,7 @@ class CameThermoScheduleCard extends HTMLElement {
         const state = this._stateObj();
         this._work = null;
         this._paint = null;
+        this._hover = null;
         if (state) this._loadFromState(state, season);
         this._render();
       })
@@ -547,7 +604,8 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   // -------------------------------------------------------------- interaction
-  _quarterFromEvent(event) {
+  /** Slot (quarter) and ring (level, 0 = outside the arcs) under the pointer. */
+  _hitFromEvent(event) {
     const svg = this.shadowRoot.querySelector("svg");
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
@@ -558,41 +616,100 @@ class CameThermoScheduleCard extends HTMLElement {
     const dx = x - CENTER;
     const dy = y - CENTER;
     const distance = Math.hypot(dx, dy) / R;
-    if (distance < GRID_INNER || distance > 1.04) return null;
+    if (distance < GRID_INNER || distance > 1.05) return null;
     const angle = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
-    return Math.floor(angle / DEG) % QUARTERS;
+    return {
+      quarter: Math.floor(angle / DEG) % QUARTERS,
+      level: bandFromRadius(distance),
+    };
+  }
+
+  _hoverLabel(program) {
+    const quarter = this._hover ? this._hover.quarter : null;
+    if (quarter === null) return "";
+    const current = program[quarter];
+    const target = this._hover.level;
+    if (!target) return `T${current}`;
+    return current === target ? `T${target} → off` : `T${current} → T${target}`;
+  }
+
+  /** Update the hover highlight and the centre read-out without a re-render. */
+  _updateHover(hit) {
+    this._hover = hit;
+    const root = this.shadowRoot;
+    const hover = root.querySelector("#hover");
+    if (hover) {
+      hover.setAttribute(
+        "d",
+        hit
+          ? sectorPath(
+              R * GRID_INNER,
+              R * 1.005,
+              hit.quarter * DEG + 0.4,
+              (hit.quarter + 1) * DEG - 0.4
+            )
+          : ""
+      );
+    }
+    const program = this._work[this._day];
+    const time = root.querySelector("#center-time");
+    const level = root.querySelector("#center-level");
+    if (time) time.textContent = hit ? fmtQuarter(hit.quarter) : "00:00 – 24:00";
+    if (level) {
+      level.textContent = hit ? this._hoverLabel(program) : "tap a cell to paint";
+    }
   }
 
   _pointerDown(event) {
-    const quarter = this._quarterFromEvent(event);
-    if (quarter === null) return;
+    const hit = this._hitFromEvent(event);
+    if (!hit) return;
     event.preventDefault();
+    const program = this._work[this._day];
     this._dragging = true;
-    this._paintTo(quarter, quarter);
-    this._paint = quarter;
+    // The ring under the pointer picks the level; the label ring uses the
+    // selected one. A sweep keeps that level and that direction throughout.
+    this._dragLevel = hit.level || this._level;
+    this._dragErase =
+      clickMode(program[hit.quarter], this._dragLevel) === "erase";
+    this._paint = hit.quarter;
+    this._hover = hit;
+    this._applyTo(this._dragLevel, this._dragErase, hit.quarter, hit.quarter);
   }
 
   _pointerMove(event) {
-    const quarter = this._quarterFromEvent(event);
-    if (quarter === null || quarter === this._paint) return;
-    if (!this._dragging) {
-      this._paint = quarter;
+    const hit = this._hitFromEvent(event);
+    if (!hit) {
+      if (this._hover) this._updateHover(null);
       return;
     }
-    this._paintTo(this._paint ?? quarter, quarter);
-    this._paint = quarter;
+    if (!this._dragging) {
+      if (
+        !this._hover ||
+        this._hover.quarter !== hit.quarter ||
+        this._hover.level !== hit.level
+      ) {
+        this._updateHover(hit);
+      }
+      this._paint = hit.quarter;
+      return;
+    }
+    if (hit.quarter === this._paint) return;
+    this._applyTo(this._dragLevel, this._dragErase, this._paint, hit.quarter);
+    this._paint = hit.quarter;
   }
 
-  _paintTo(from, to) {
+  /** Paint (or erase) the slots between `from` and `to`, inclusive. */
+  _applyTo(level, erase, from, to) {
     const program = this._work[this._day];
+    const value = erase ? 0 : level;
     // A jump longer than a couple of hours is a pointer that crossed the 00:00
-    // seam, not a sweep: paint the target slot only.
+    // seam, not a sweep: touch the target slot only.
     if (Math.abs(to - from) > 8) {
-      program[to] = this._level;
+      program[to] = value;
     } else {
       const step = from <= to ? 1 : -1;
       for (let index = from; index !== to + step; index += step) {
-        program[(index + QUARTERS) % QUARTERS] = this._level;
+        program[(index + QUARTERS) % QUARTERS] = value;
       }
     }
     this._dirty = true;
@@ -750,6 +867,9 @@ window.cameThermoSchedule = {
   encodeProfile,
   programsFromProfiles,
   copyProgram,
+  bandFromRadius,
+  clickMode,
+  sectorPath,
   bandsFromLevels,
   arcPath,
   BANDS,
