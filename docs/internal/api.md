@@ -93,8 +93,10 @@ Sec-WebSocket-Protocol: bearer, <access_token>
 - `aiohttp`'s `protocols=[...]` produces a handshake the server rejects with
   HTTP 502. Setting the `Sec-WebSocket-Protocol` header manually works; the
   server echoes the first token (`bearer`) back.
-- Text frames carry partial state, for example `{"temp_loc": 20.8}` or
-  `{"winter.T2": 21}`. The coordinator merges them into the cached state.
+- Text frames carry partial state, for example `{"temp_loc": 20.8}`,
+  `{"winter.T2": 21}` or `{"winter": {"day1": "00…"}}`. Objects are merged key
+  by key — never replaced — otherwise a frame with a single weekday would drop
+  the rest of the season (levels and the other days).
 - Keepalive is 30 s, connect timeout 15 s, reconnect backoff 5 s → 300 s.
 
 ## State fields

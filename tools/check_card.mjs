@@ -17,12 +17,16 @@ const {
   decodeProfile,
   encodeProfile,
   bandsFromLevels,
-  arcPath,
   programsFromProfiles,
   copyProgram,
-  bandFromRadius,
-  clickMode,
+  bandsFromLevels: bands,
   sectorPath,
+  arcPath,
+  ON_LEVEL,
+  BAND,
+  COLORS,
+  GRID_CIRCLES,
+  R,
 } = window.cameThermoSchedule;
 
 // ---------------------------------------------------------------- the format
@@ -32,22 +36,22 @@ assert.equal(encodeProfile(new Array(96).fill(0)), empty);
 assert.equal(decodeProfile(empty).length, 96);
 
 // Two bits per quarter hour, MSB first: 0x55 is one hour of T1, 0xaa T2, 0xff T3.
-const hour = new Array(96).fill(0);
-hour.fill(2, 84, 92); // 21:00 – 23:00
-assert.equal(encodeProfile(hour).slice(42, 46), "AAAA");
-assert.deepEqual(bandsFromLevels(hour), [
-  { start: "21:00", end: "23:00", level: 2 },
+const on = new Array(96).fill(0);
+on.fill(ON_LEVEL, 84, 92); // 21:00 – 23:00
+assert.equal(encodeProfile(on).slice(42, 46), "FFFF");
+assert.deepEqual(bandsFromLevels(on), [
+  { start: "21:00", end: "23:00", level: 3 },
 ]);
-assert.deepEqual(decodeProfile(encodeProfile(hour)), hour);
+assert.deepEqual(decodeProfile(encodeProfile(on)), on);
 
-// Mixed day round trip.
+// A day with older levels still decodes; the card treats any of them as "on".
 const mixed = new Array(96).fill(0);
 mixed.fill(1, 24, 32); // 06:00 – 08:00 T1
-mixed.fill(3, 72, 96); // 18:00 – 24:00 T3
+mixed.fill(2, 72, 96); // 18:00 – 24:00 T2
 assert.deepEqual(decodeProfile(encodeProfile(mixed)), mixed);
-assert.deepEqual(bandsFromLevels(mixed), [
+assert.deepEqual(bands(mixed), [
   { start: "06:00", end: "08:00", level: 1 },
-  { start: "18:00", end: "24:00", level: 3 },
+  { start: "18:00", end: "24:00", level: 2 },
 ]);
 
 // Malformed profiles degrade to "off" instead of throwing.
@@ -56,7 +60,7 @@ assert.deepEqual(decodeProfile(undefined), new Array(96).fill(0));
 
 // ------------------------------------------- the profiles attribute contract
 // The integration's sensor exposes day names; the device slots are accepted too.
-const program = "0" * 36 + "AA" * 5 + "00"; // 18:00 – 23:00 T2
+const program = "0" * 36 + "FF" * 5 + "00"; // 18:00 – 23:00 on
 const byDay = programsFromProfiles({ winter: { fri: program } }, "winter");
 assert.deepEqual(byDay.fri, decodeProfile(program), "day-name keys");
 assert.equal(byDay.mon.filter(Boolean).length, 0, "missing days stay off");
@@ -69,7 +73,7 @@ assert.deepEqual(
 );
 
 // ------------------------------------------------------------- copy a day
-const source = decodeProfile("0" * 36 + "AA" * 5 + "00"); // 18:00 – 23:00 T2
+const source = decodeProfile(program);
 const work = {
   mon: [...source],
   tue: new Array(96).fill(0),
@@ -89,61 +93,33 @@ assert.deepEqual(work.wed, new Array(96).fill(1), "other days are untouched");
 copyProgram(work, "mon", ["mon"]);
 assert.deepEqual(work.mon, source);
 
-// ------------------------------------------------------- clicking the dial
-// The ring under the pointer picks the level; the label ring returns 0.
-assert.equal(bandFromRadius(0.65), 1, "inner ring is T1");
-assert.equal(bandFromRadius(0.79), 2, "middle ring is T2");
-assert.equal(bandFromRadius(0.93), 3, "outer ring is T3");
-assert.equal(bandFromRadius(0.5), 0, "the label ring is not a band");
-assert.equal(bandFromRadius(1.03), 0, "outside the dial is not a band");
-// Clicking a slot that already has that level clears it.
-assert.equal(clickMode(0, 2), "paint", "empty slot gets painted");
-assert.equal(clickMode(1, 2), "paint", "another level is repainted");
-assert.equal(clickMode(2, 2), "erase", "same level clears the slot");
-
-// -------------------------------------------------------------- the geometry
-// Values measured on the official app's dial screenshot.
-const { BANDS, COLORS, GRID_CIRCLES, R } = window.cameThermoSchedule;
-assert.deepEqual(Object.keys(BANDS), ["1", "2", "3"], "T1, T2 and T3 bands");
-assert.equal(BANDS[1][1], BANDS[2][0], "T1 and T2 share a grid circle");
-assert.equal(BANDS[2][1], BANDS[3][0], "T2 and T3 share a grid circle");
-assert.equal(BANDS[3][1], 1, "T3 is flush with the outer circle");
-assert.equal(GRID_CIRCLES.length, 9);
-// The bands are grid cells: every band edge has to be a grid circle.
-for (const level of [1, 2, 3]) {
-  for (const edge of BANDS[level]) {
-    assert.ok(
-      GRID_CIRCLES.some((circle) => Math.abs(circle - edge) < 1e-9),
-      `band ${level} edge ${edge} is not on a grid circle`
-    );
-  }
+// ------------------------------------------------------------ the on/off dial
+assert.equal(ON_LEVEL, 3, "the card writes T3 for every on slot");
+assert.equal(COLORS[ON_LEVEL], "#ED742E");
+assert.deepEqual(BAND, [0.72, 1.0], "one ring of cells");
+for (const edge of BAND) {
+  assert.ok(
+    GRID_CIRCLES.some((circle) => Math.abs(circle - edge) < 1e-9),
+    `band edge ${edge} is not on a grid circle`
+  );
 }
+assert.equal(GRID_CIRCLES.length, 4, "numbers ring + on/off ring");
 assert.deepEqual([...GRID_CIRCLES].sort((a, b) => a - b), GRID_CIRCLES);
-assert.equal(COLORS[1], "#6EE9B0");
-assert.equal(COLORS[2], "#FBE74D");
-assert.equal(COLORS[3], "#ED742E");
-assert.equal(COLORS[0], "#8F8F8F");
 
-// Every arc of a full dial is a finite path.
-let arcs = 0;
-for (let hour = 0; hour < 24; hour++) {
-  for (const level of [1, 2, 3]) {
-    const [lo, hi] = BANDS[level];
-    const path = arcPath(R * ((lo + hi) / 2), hour * 15 + 1, hour * 15 + 14);
-    assert.ok(path.startsWith("M"), `bad arc at hour ${hour}: ${path}`);
-    assert.ok(!/NaN|Infinity/.test(path), `non-finite arc at hour ${hour}: ${path}`);
-    arcs += 1;
-  }
+// Every cell of a full dial is a finite, closed path.
+for (let quarter = 0; quarter < 96; quarter++) {
+  const a0 = quarter * 3.75;
+  const cell = sectorPath(R * BAND[0], R * BAND[1], a0, a0 + 3.75);
+  assert.ok(cell.startsWith("M") && cell.endsWith("Z"), `bad cell at ${quarter}`);
+  assert.ok(!/NaN|Infinity/.test(cell), `non-finite cell at ${quarter}`);
 }
-assert.equal(arcs, 72);
-
-// The hover highlight is a filled annulus sector covering one slot column.
-const sector = sectorPath(46, 104.5, 84 * 3.75 + 0.4, 85 * 3.75 - 0.4);
-assert.ok(sector.startsWith("M") && sector.endsWith("Z"));
-assert.ok(!/NaN|Infinity/.test(sector));
+assert.ok(arcPath(R * 0.5, 0, 15).startsWith("M"));
 
 // 0h is at the top and the dial runs clockwise.
-const start = arcPath(100, 0, 15).match(/M([\d.-]+),([\d.-]+)/).slice(1).map(Number);
-assert.ok(Math.abs(start[0] - 120) < 0.01 && start[1] < 21, "0h starts at the top");
+const start = sectorPath(R * BAND[0], R * BAND[1], 0, 3.75)
+  .match(/M([\d.-]+),([\d.-]+)/)
+  .slice(1)
+  .map(Number);
+assert.ok(Math.abs(start[0] - 120) < 0.01 && start[1] < 120, "0h starts at the top");
 
 console.log("card ok");

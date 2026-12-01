@@ -101,3 +101,33 @@ async def test_ws_pump_parses_json_frames(hass: HomeAssistant) -> None:
     )
     assert coordinator.data[KEYCODE]["temp_loc"] == 22.2
     assert coordinator.data[KEYCODE]["mode"] == "manual"
+
+
+async def test_partial_season_push_keeps_the_other_days(hass: HomeAssistant) -> None:
+    """A push carrying one day must not wipe the rest of the season object."""
+    coordinator = make_coordinator(hass, None)
+    coordinator.data[KEYCODE]["winter"] = {
+        "T1": 20,
+        "T2": 21,
+        "T3": 22,
+        "day1": "00" * 24,
+        "day2": "11" * 24,
+        "jolly": "22" * 24,
+    }
+
+    coordinator._async_apply_push(KEYCODE, {"winter": {"day1": "FF" * 24}})
+
+    winter = coordinator.data[KEYCODE]["winter"]
+    assert winter["day1"] == "FF" * 24
+    assert winter["day2"] == "11" * 24
+    assert winter["jolly"] == "22" * 24
+    assert (winter["T1"], winter["T2"], winter["T3"]) == (20, 21, 22)
+
+
+async def test_partial_season_push_with_one_value(hass: HomeAssistant) -> None:
+    coordinator = make_coordinator(hass, None)
+    coordinator.data[KEYCODE]["winter"] = {"T2": 21, "day3": "00" * 24}
+
+    coordinator._async_apply_push(KEYCODE, {"winter": {"T2": 22}})
+
+    assert coordinator.data[KEYCODE]["winter"] == {"T2": 22, "day3": "00" * 24}

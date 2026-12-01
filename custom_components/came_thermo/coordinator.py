@@ -38,6 +38,35 @@ def device_signal(keycode: str) -> str:
     return f"{DOMAIN}_update_{keycode}"
 
 
+def merge_patch(target: dict[str, Any], patch: dict[str, Any]) -> bool:
+    """Merge a WebSocket frame into ``target``, returning whether it changed.
+
+    The thermostat pushes *partial* objects, for example
+    ``{"winter": {"day1": "00…"}}`` while a program is edited. Nested dicts are
+    therefore merged key by key instead of being replaced wholesale, otherwise
+    such a frame would drop the other weekdays and the T1..T3 levels.
+    """
+    changed = False
+    for key, value in patch.items():
+        if "." in key:
+            section, _, leaf = key.partition(".")
+            sub = target.get(section)
+            if isinstance(sub, dict):
+                if isinstance(value, dict):
+                    changed |= merge_patch(sub, value)
+                elif sub.get(leaf) != value:
+                    sub[leaf] = value
+                    changed = True
+            continue
+        current = target.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            changed |= merge_patch(current, value)
+        elif current != value:
+            target[key] = value
+            changed = True
+    return changed
+
+
 class CameThermoCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     """Poll and stream the state of every thermostat on the account."""
 
@@ -242,20 +271,7 @@ class CameThermoCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         if not state:
             return
 
-        changed = False
-        for raw_key, value in payload.items():
-            if "." in raw_key:
-                section, _, leaf = raw_key.partition(".")
-                target = state.get(section)
-                if isinstance(target, dict) and target.get(leaf) != value:
-                    target[leaf] = value
-                    changed = True
-                continue
-            if state.get(raw_key) != value:
-                state[raw_key] = value
-                changed = True
-
-        if changed:
+        if merge_patch(state, payload):
             state["updatedAt"] = dt_util.utcnow().isoformat()
             self.async_set_updated_data(dict(self.data))
             async_dispatcher_send(self.hass, device_signal(keycode))
