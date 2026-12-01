@@ -151,11 +151,11 @@ const fmt = (value) => Number(value.toFixed(2));
 
 // The handful of words the card needs, in the languages it is likely to meet.
 const STRINGS = {
-  en: { copy: "Copy", copyTo: "Copy {day} to", cancel: "Cancel", reset: "Reset", save: "Save", current: "current", action: "copy" },
-  it: { copy: "Copia", copyTo: "Copia {day} in", cancel: "Annulla", reset: "Reimposta", save: "Salva", current: "attuale", action: "copia" },
-  es: { copy: "Copiar", copyTo: "Copiar {day} en", cancel: "Cancelar", reset: "Restablecer", save: "Guardar", current: "actual", action: "copiar" },
-  fr: { copy: "Copier", copyTo: "Copier {day} vers", cancel: "Annuler", reset: "Réinitialiser", save: "Enregistrer", current: "actuel", action: "copier" },
-  de: { copy: "Kopieren", copyTo: "{day} kopieren nach", cancel: "Abbrechen", reset: "Zurücksetzen", save: "Speichern", current: "aktuell", action: "kopieren" },
+  en: { copy: "Copy", copyTo: "Copy {day} to", cancel: "Cancel", reset: "Reset", save: "Save", current: "current", action: "copy", editorTitle: "Title (optional)", editorEntity: "Weekly schedule sensor" },
+  it: { copy: "Copia", copyTo: "Copia {day} in", cancel: "Annulla", reset: "Reimposta", save: "Salva", current: "attuale", action: "copia", editorTitle: "Titolo (facoltativo)", editorEntity: "Sensore programma settimanale" },
+  es: { copy: "Copiar", copyTo: "Copiar {day} en", cancel: "Cancelar", reset: "Restablecer", save: "Guardar", current: "actual", action: "copiar", editorTitle: "Título (opcional)", editorEntity: "Sensor de programa semanal" },
+  fr: { copy: "Copier", copyTo: "Copier {day} vers", cancel: "Annuler", reset: "Réinitialiser", save: "Enregistrer", current: "actuel", action: "copier", editorTitle: "Titre (facultatif)", editorEntity: "Capteur de programme hebdomadaire" },
+  de: { copy: "Kopieren", copyTo: "{day} kopieren nach", cancel: "Abbrechen", reset: "Zurücksetzen", save: "Speichern", current: "aktuell", action: "kopieren", editorTitle: "Titel (optional)", editorEntity: "Wochenprogramm-Sensor" },
 };
 
 function stringsFor(language) {
@@ -301,10 +301,7 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (!config || !config.entity) {
-      throw new Error("came-thermo-schedule-card: 'entity' is required");
-    }
-    this._config = { ...config };
+    this._config = { ...(config || {}) };
     this._work = null;
     this._dirty = false;
     this._rendered = false;
@@ -362,8 +359,11 @@ class CameThermoScheduleCard extends HTMLElement {
     const state = this._stateObj();
     const title = this._config.title || "Weekly program";
     if (!state) {
+      const message = this._config.entity
+        ? `Entity ${this._config.entity} not found.`
+        : "Pick the weekly-schedule sensor of your thermostat.";
       this.shadowRoot.innerHTML = `<style>${STYLES}</style><ha-card><div
-        class="muted">Entity ${this._config.entity} not found.</div></ha-card>`;
+        class="muted">${message}</div></ha-card>`;
       this._rendered = false;
       return;
     }
@@ -731,18 +731,103 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 }
 
-customElements.define("came-thermo-schedule-card", CameThermoScheduleCard);
+/** Row-based editor shown by "Add card" → CAME Thermostat schedule. */
+class CameThermoScheduleCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _emit(patch) {
+    this._config = { ...this._config, ...patch };
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        detail: { config: this._config },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const t = stringsFor(this._language || (this._hass && this._hass.language));
+    this.shadowRoot.innerHTML = `
+      <style>
+        .row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
+        label { font-size: 0.8rem; color: var(--secondary-text-color); }
+        input {
+          padding: 9px; border-radius: 6px; font: inherit;
+          border: 1px solid var(--divider-color, #444);
+          background: var(--card-background-color, #111);
+          color: var(--primary-text-color, #eee);
+        }
+      </style>
+      <div class="row">
+        <label>${t.editorTitle}</label>
+        <input id="title" type="text" value="${this._config.title || ""}">
+      </div>
+      <div class="row">
+        <label>${t.editorEntity}</label>
+        <ha-entity-picker id="entity" allow-custom-entity></ha-entity-picker>
+      </div>`;
+
+    const picker = this.shadowRoot.querySelector("#entity");
+    if (picker) {
+      picker.hass = this._hass;
+      picker.value = this._config.entity || "";
+      picker.includeDomains = ["sensor"];
+      picker.addEventListener("value-changed", (event) =>
+        this._emit({ entity: event.detail.value })
+      );
+    }
+    const title = this.shadowRoot.querySelector("#title");
+    if (title) {
+      title.addEventListener("change", () =>
+        this._emit({ title: title.value })
+      );
+    }
+  }
+}
+
+CameThermoScheduleCard.getConfigElement = () =>
+  document.createElement("came-thermo-schedule-card-editor");
+
+// The integration injects this module on every page; guard the registration so a
+// leftover copy in `www/` cannot blow up with "already defined".
+if (!customElements.get("came-thermo-schedule-card-editor")) {
+  customElements.define(
+    "came-thermo-schedule-card-editor",
+    CameThermoScheduleCardEditor
+  );
+}
+if (!customElements.get("came-thermo-schedule-card")) {
+  customElements.define("came-thermo-schedule-card", CameThermoScheduleCard);
+}
 
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "came-thermo-schedule-card",
-  name: "CAME Thermostat schedule",
-  description:
-    "The CAME weekly-programme flower dial: 24 hour spokes, T1/T2/T3 arcs, quarter-hour detail.",
-  preview: false,
-  documentationURL:
-    "https://github.com/PirateTokenThemeSong/came-thermo-ha/blob/master/docs/schedule-card.md",
-});
+if (!window.customCards.some((card) => card.type === "came-thermo-schedule-card")) {
+  window.customCards.push({
+    type: "came-thermo-schedule-card",
+    name: "CAME Thermostat schedule",
+    description:
+      "On/off weekly program of a CAME chronothermostat, as a 24 hour dial.",
+    preview: false,
+    documentationURL:
+      "https://github.com/PirateTokenThemeSong/came-thermo-ha/blob/master/docs/schedule-card.md",
+  });
+}
 
 // Small API for automations, browser templates and the offline geometry checks.
 window.cameThermoSchedule = {

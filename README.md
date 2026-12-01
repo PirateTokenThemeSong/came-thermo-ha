@@ -20,7 +20,8 @@ API as the official CAME Connect web app and turns the thermostat into a proper
 - **The controls the device has** — operating mode, season, antifreeze, sensor
   offset, hysteresis and the winter/summer comfort levels, all as entities.
 - **The weekly program** — a schedule sensor plus `set_schedule` /
-  `set_day_profile` services, and a circular 24 hour card to paint it.
+  `set_day_profile` services, and a circular on/off card that ships with the
+  integration (it shows up in the "Add card" picker, nothing to install).
 - **No CAME app needed** — once set up, everything is driven from Home
   Assistant and its automations.
 

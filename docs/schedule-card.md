@@ -46,25 +46,17 @@ thing is available to automations and scripts (see
 
 ## Install
 
-The card is a single file, `www/came-thermo-schedule-card.js`, shipped in this
-repository. It has no build step and no dependency.
+Nothing to install. The card ships inside the integration
+(`custom_components/came_thermo/frontend/`) and the integration serves it and
+loads it in the frontend by itself, so:
 
-```powershell
-# copy the file next to your Home Assistant configuration
-New-Item -ItemType Directory -Force config\www | Out-Null
-Copy-Item www\came-thermo-schedule-card.js config\www\
-```
+1. **Add card** (＋) on a dashboard.
+2. Pick **CAME Thermostat schedule** from the list (search "CAME").
+3. Choose the **Weekly schedule** sensor of your thermostat and confirm.
 
-Then register it as a dashboard resource (Settings → Dashboards → ⋮ →
-Resources → Add resource):
-
-```yaml
-url: /local/came-thermo-schedule-card.js
-type: module
-```
-
-With HACS the file lands in `config/www/` as well; the resource has to be added
-once by hand because it is not part of the integration.
+Updating the integration is enough to update the card: the URL carries the
+integration version, so a reload of the page picks the new file. If a browser
+still shows an old card, hard-reload (Ctrl+Shift+R).
 
 ## Configure
 

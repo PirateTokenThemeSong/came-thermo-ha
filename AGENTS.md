@@ -30,9 +30,12 @@ WebSocket; polling is only a safety net.
   options flow (poll interval + credentials).
 - `custom_components/came_thermo/const.py` — domain, platforms, modes, seasons,
   temperature limits.
-- `www/came-thermo-schedule-card.js` — the Lovelace schedule card: a 24 hour
-  quarter-hour dial modelled on the app's `FlowerView`. Plain ES module, no
-  build step, no dependency; helpers are asserted by `tools/check_card.mjs`.
+- `custom_components/came_thermo/frontend/came-thermo-schedule-card.js` — the
+  Lovelace schedule card: a 24 hour on/off dial modelled on the app's
+  `FlowerView`. Plain ES module, no build step, no dependency; it ships inside
+  the integration. `frontend.py` serves it and injects it in the frontend
+  (`add_extra_js_url`), so there is no "add resource" step for the user.
+  Helpers are asserted by `tools/check_card.mjs`.
 - `tests/` — offline pytest suite (`pytest-homeassistant-custom-component`).
 - `tools/` — reverse-engineering CLI and live checks; `make_logo.py` generates
   the brand assets from the CAME app icon; `check_card.mjs` tests the card.
@@ -57,7 +60,7 @@ aiodns session on the proactor loop) — do not remove those patches.
 The card is checked separately (skipped when Node is absent):
 
 ```powershell
-node --check www\came-thermo-schedule-card.js
+node --check custom_components/came_thermo/frontend/came-thermo-schedule-card.js
 node tools\check_card.mjs
 ```
 

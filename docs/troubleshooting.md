@@ -70,11 +70,13 @@ them under **Configure** — see
 
 ## The card shows an empty dial or an old version
 
-- The card is a browser module: after replacing
-  `config/www/came-thermo-schedule-card.js` do a **hard reload**
-  (Ctrl+Shift+R). If that is not enough, bump the resource URL to
-  `/local/came-thermo-schedule-card.js?v=2` in Settings → Dashboards →
-  Resources.
+- The card is a browser module served by the integration at
+  `/came_thermo/came-thermo-schedule-card.js?v=<integration version>`. After
+  updating the integration do a **hard reload** (Ctrl+Shift+R); the version in
+  the URL changes with every release, so a normal reload normally suffices.
+- If an older copy is still registered under Settings → Dashboards → Resources
+  (`/local/came-thermo-schedule-card.js`), delete it: the integration now loads
+  the card itself.
 - An empty dial with the value in the sensor means the entity has no program
   for that day: check `attributes.profiles.<season>.<day>` on the schedule
   sensor.

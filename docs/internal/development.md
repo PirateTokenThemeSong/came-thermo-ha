@@ -37,6 +37,8 @@ All offline: the cloud API and the WebSocket are stubbed.
 - `test_coordinator.py` covers polling, command read-back and push merging.
 - `test_schedule.py` covers the weekly program format: quarter packing, band
   round trips, time validation and the day/season aliases.
+- `test_frontend.py` checks that the card file ships with the integration and that
+  it is served once (static path + versioned URL).
 - `test_card.py` runs `node tools/check_card.mjs`, which stubs the two browser
   globals the card needs, asserts its decode/encode helpers against the same
   vectors and checks the measured dial geometry (band radii, grid circles,
@@ -54,7 +56,7 @@ msedge --headless=new --window-size=520,660 --screenshot=out.png http://127.0.0.
 
 ```powershell
 .\.venv-ha\Scripts\python -m ruff check custom_components tests tools --select F,E9
-node --check www\came-thermo-schedule-card.js
+node --check custom_components/came_thermo/frontend/came-thermo-schedule-card.js
 ```
 
 ## Live checks

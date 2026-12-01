@@ -64,7 +64,7 @@ the `Sector` component in `components/`). Recovered structure:
 
 So the "circle card" is: **24 hour sectors, one per hour, three concentric level
 rings, hour labels inside the dial and a quarter-hour detail view.**
-`www/came-thermo-schedule-card.js` re-implements it for Lovelace.
+`custom_components/came_thermo/frontend/came-thermo-schedule-card.js` re-implements it for Lovelace.
 
 ### What it looks like, measured
 

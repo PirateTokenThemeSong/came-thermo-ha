@@ -1,4 +1,4 @@
-/* Offline checks for www/came-thermo-schedule-card.js.
+/* Offline checks for the card shipped inside the integration.
  *
  * The card is a browser module with no build step, so instead of pulling in a
  * test framework this script stubs the two globals it needs at import time and
@@ -7,10 +7,22 @@
 import { strict as assert } from "node:assert";
 
 globalThis.HTMLElement = class {};
-globalThis.customElements = { define() {} };
+globalThis.customElements = {
+  _defined: new Set(),
+  define(name, cls) {
+    this._defined.add(name);
+    globalThis[name] = cls;
+  },
+  get(name) {
+    return this._defined.has(name) ? globalThis[name] : undefined;
+  },
+};
 globalThis.window = globalThis;
 
-const url = new URL("../www/came-thermo-schedule-card.js", import.meta.url);
+const url = new URL(
+  "../custom_components/came_thermo/frontend/came-thermo-schedule-card.js",
+  import.meta.url
+);
 await import(url.href);
 
 const {

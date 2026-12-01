@@ -12,6 +12,7 @@ came-thermo-ha/
     const.py           domain, platforms, modes, seasons, temperature limits
     schedule.py        weekly program encoding: 96 quarters <-> 48 hex chars, bands
     services.py        set_schedule / set_day_profile, target resolution
+    frontend.py        serves the card and injects it in the frontend
     services.yaml      service descriptions for the UI
     helpers.py         as_float(), level normalization
     climate.py         the climate entity
@@ -24,7 +25,7 @@ came-thermo-ha/
     manifest.json      domain, version, codeowners
   tests/               pytest + pytest-homeassistant-custom-component
   tools/               reverse-engineering and live-check scripts
-  www/                 the Lovelace schedule card (plain ES module, no build)
+    frontend/          the Lovelace card (plain ES module, no build)
   assets/              integration icon
   docs/                user docs; docs/internal/ for this
 ```
@@ -133,7 +134,7 @@ and [`app-apk.md`](app-apk.md).
 - `services.py` resolves the target (entity → device → keycode), validates the
   bands (`ScheduleError` → `HomeAssistantError`) and writes one payload per
   group of days that share the same bands.
-- `www/came-thermo-schedule-card.js` is the dial: it decodes `profiles` with the
+- `frontend/came-thermo-schedule-card.js` is the dial: it decodes `profiles` with the
   same bit layout, paints quarters locally and calls `came_thermo.set_schedule`
   on save. Its geometry and palette are the ones measured on the official app
   (see [`app-apk.md`](app-apk.md#what-it-looks-like-measured)), so it is a
@@ -144,7 +145,11 @@ and [`app-apk.md`](app-apk.md).
 ## Services
 
 `async_register_services` is called once from `async_setup_entry` and is
-idempotent (`hass.services.has_service`). Targets are resolved in this order:
+idempotent (`hass.services.has_service`). `async_register_card` does the same for
+the frontend: it registers the static path `/<domain>/came-thermo-schedule-card.js`
+(`cache_headers=False`) and hands the URL, versioned with the integration
+version, to `frontend.add_extra_js_url`. That is what makes the card show up in
+the "Add card" picker without any resource entry. Targets are resolved in this order:
 `keycode`, `device_id`, `entity_id` (registry device, then the
 `unique_id = came_thermo_<keycode>…` convention), and, when the account has a
 single thermostat, nothing at all.
