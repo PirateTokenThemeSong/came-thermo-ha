@@ -13,8 +13,6 @@ deliberately simple: **one temperature, on or off**.
   state. Every slot fills its whole grid cell and the grid is drawn on top, so
   the colour lines up with the spokes and circles instead of floating over them;
 - the day name in the middle with `‹ ›` navigation and a **copy** action;
-- a **15 min** toggle that zooms the cells to quarter hours, like the app's
-  quarter view (`FlowerViewQuarter`).
 
 The card writes **T3** for every "on" slot and **T0** (off) everywhere else, so
 the program it saves is a plain on/off plan. If the thermostat already holds T1
@@ -27,8 +25,6 @@ Every cell of the radial is clickable:
 - **tap a filled cell** → it switches **off** again;
 - **drag** across cells → switches the whole sweep the way you started: from an
   empty cell it fills everything, from a filled cell it clears everything;
-- hovering a cell shows its time and what a tap will do (`on → off`) in the
-  middle of the dial.
 
 Typing a plain band — `21:00 → 23:00`, **Add** — is still the quickest way to say
 "on from 21:00 to 23:00, then off"; it writes T3 for that range.
@@ -71,7 +67,6 @@ type: custom:came-thermo-schedule-card
 entity: sensor.casa_weekly_schedule
 title: Programma settimanale   # optional
 season: winter                 # optional, default: the season in force
-quarters: false                # optional, start in the 15 minute view
 ```
 
 `entity` is the **Weekly schedule** sensor of the thermostat
@@ -108,8 +103,10 @@ slot always covers exactly one cell and the two rings are the same size.
 - The thermostat stores the program **per season**; the chips at the top switch
   between `Winter` and `Summer`. The device only follows the program of the
   season in force, and only while its mode is `auto`.
-- Times are on 15 minute boundaries — that is the granularity of the device. The
-  hour view shows an hour as on as soon as one of its quarters is on.
+- The dial edits whole hours: an hour is *on* as soon as one of its four quarter
+  hours is on, and switching it on writes all four (the device itself works in
+  15 minute steps, so a program set from the phone app can still be finer than
+  what this card shows).
 - Saving sends one service call per group of days sharing the same bands, so
   "copy to all days" is a single write.
 - Writes are re-read by the integration: if the card snaps back to what it was,

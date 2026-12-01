@@ -23,12 +23,11 @@
  *   entity: sensor.bagno_weekly_schedule   # the "Weekly schedule" sensor
  *   title: Weekly schedule                  # optional
  *   season: winter                          # optional, defaults to the active one
- *   quarters: false                         # start in the quarter-hour view
  */
 
 const QUARTERS = 96;
+const QUARTERS_PER_HOUR = 4;
 const HOURS = 24;
-const DEG = 360 / QUARTERS;
 const ON_LEVEL = 3; // the one temperature the card writes
 const DAYS = [
   ["mon", "Mon"],
@@ -99,11 +98,8 @@ const STYLES = `
   .cell { cursor: pointer; }
   .day-name { fill: var(--ctr-text); font-size: 15px; font-weight: 600; text-anchor: middle; letter-spacing: 0.5px; }
   .day-sub { fill: var(--ctr-accent); font-size: 7px; text-anchor: middle; cursor: pointer; font-family: inherit; }
-  .center-time { fill: var(--ctr-text); font-size: 9px; text-anchor: middle; font-weight: 500; }
-  .center-level { fill: var(--ctr-label); font-size: 6.6px; text-anchor: middle; }
   .nav { fill: var(--ctr-text); font-size: 12px; text-anchor: middle; cursor: pointer; }
   .now { stroke: var(--ctr-text); stroke-width: 1.2; stroke-linecap: round; opacity: 0.55; }
-  .hover { fill: var(--ctr-text); fill-opacity: 0.10; pointer-events: none; }
   .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
   .legend { display: flex; align-items: center; gap: 18px; margin: 6px 0 2px; font-size: 0.82rem; }
   .legend .item { display: flex; align-items: center; gap: 6px; }
@@ -139,14 +135,6 @@ const point = (radius, angle) => [
 ];
 
 const fmt = (value) => Number(value.toFixed(2));
-
-/** Stroked arc path from a0 to a1 degrees (0 = top, clockwise). */
-function arcPath(radius, a0, a1) {
-  const [x0, y0] = point(radius, a0);
-  const [x1, y1] = point(radius, a1);
-  const large = a1 - a0 > 180 ? 1 : 0;
-  return `M${fmt(x0)},${fmt(y0)} A${radius},${radius} 0 ${large} 1 ${fmt(x1)},${fmt(y1)}`;
-}
 
 const fmtQuarter = (quarter) => {
   const hour = Math.floor(quarter / 4);
@@ -254,7 +242,6 @@ class CameThermoScheduleCard extends HTMLElement {
     this._config = {};
     this._season = null;
     this._day = null;
-    this._quarters = false;
     this._work = null;
     this._dirty = false;
     this._error = "";
@@ -264,7 +251,6 @@ class CameThermoScheduleCard extends HTMLElement {
     this._end = "23:00";
     this._copyOpen = false;
     this._copyTarget = null;
-    this._hover = null;
     this._dragOn = true;
     this._rendered = false;
     this._signature = "";
@@ -282,7 +268,6 @@ class CameThermoScheduleCard extends HTMLElement {
       throw new Error("came-thermo-schedule-card: 'entity' is required");
     }
     this._config = { ...config };
-    this._quarters = Boolean(config.quarters);
     this._work = null;
     this._dirty = false;
     this._rendered = false;
@@ -377,9 +362,6 @@ class CameThermoScheduleCard extends HTMLElement {
         ${this._copyOpen ? this._copyRowHtml(day) : ""}
         ${this._error ? `<div class="error">${this._error}</div>` : ""}
         <div class="footer">
-          <button class="btn" data-action="quarters" aria-pressed="${this._quarters}">
-            ${this._quarters ? "Hours" : "15 min"}
-          </button>
           <button class="btn" data-action="clear">Clear</button>
           <span class="grow"></span>
           <button class="btn" data-action="reset" ${this._dirty ? "" : "disabled"}>Reset</button>
@@ -394,50 +376,32 @@ class CameThermoScheduleCard extends HTMLElement {
   _dialSvg(program, day, today) {
     const parts = [];
 
-    // 1. Coloured cells. Every slot fills its whole grid cell with a butt-ended
-    //    sector, so the fill lines up with the grid instead of floating over it.
-    const slots = this._quarters ? QUARTERS : HOURS;
-    const perSlot = QUARTERS / slots;
-    const span = 360 / slots;
-    // The quarter view keeps a hairline gap between slots so they read as tiles.
-    const gap = this._quarters ? 0.45 : 0;
-    for (let slot = 0; slot < slots; slot++) {
-      const chunk = program.slice(slot * perSlot, slot * perSlot + perSlot);
-      // The hour dial is on as soon as one of its quarters is on.
-      const on = this._quarters ? chunk[0] > 0 : chunk.some((level) => level > 0);
+    // 1. One cell per hour: an hour is on as soon as one of its quarters is on.
+    //    The cell fills its whole grid cell with a butt-ended sector, so the
+    //    fill lines up with the grid instead of floating over it.
+    for (let hour = 0; hour < HOURS; hour++) {
+      const on = program
+        .slice(hour * QUARTERS_PER_HOUR, (hour + 1) * QUARTERS_PER_HOUR)
+        .some((level) => level > 0);
       const band = on ? ON_BAND : OFF_BAND;
-      const a0 = slot * span + gap;
-      const a1 = (slot + 1) * span - gap;
       parts.push(
         `<path class="cell${on ? " on" : " off"}" d="${sectorPath(
           R * band[0],
           R * band[1],
-          a0,
-          Math.max(a0, a1)
+          hour * 15,
+          (hour + 1) * 15
         )}" fill="${
-          on ? `var(--ctr-color-on, ${COLORS[ON_LEVEL]})` : `var(--ctr-color-off, ${COLORS[0]})`
-        }" data-quarter="${slot * perSlot}">
-           <title>${on ? "on" : "off"} ${fmtQuarter(slot * perSlot)}–${fmtQuarter(
-             (slot + 1) * perSlot
-           )}</title></path>`
+          on
+            ? `var(--ctr-color-on, ${COLORS[ON_LEVEL]})`
+            : `var(--ctr-color-off, ${COLORS[0]})`
+        }">
+           <title>${on ? "on" : "off"} ${String(hour).padStart(2, "0")}:00–${String(
+             (hour + 1) % 24
+           ).padStart(2, "0")}:00</title></path>`
       );
     }
 
-    // 2. Hover highlight of the slot under the pointer.
-    parts.push(
-      `<path class="hover" id="hover" d="${
-        this._hover
-          ? sectorPath(
-              R * GRID_INNER,
-              R,
-              this._hover.quarter * DEG + 0.4,
-              (this._hover.quarter + 1) * DEG - 0.4
-            )
-          : ""
-      }"></path>`
-    );
-
-    // 3. Grid on top, so every coloured cell keeps its edges.
+    // 2. Grid on top, so every coloured cell keeps its edges.
     for (const radius of GRID_CIRCLES) {
       parts.push(
         `<circle class="grid" cx="${CENTER}" cy="${CENTER}" r="${fmt(R * radius)}"></circle>`
@@ -452,7 +416,7 @@ class CameThermoScheduleCard extends HTMLElement {
       );
     }
 
-    // 4. Hour numbers: upright, 0 at the top, clockwise, one per cell and
+    // 3. Hour numbers: upright, 0 at the top, clockwise, one per cell and
     //    centred in it (not on the spoke).
     for (let hour = 0; hour < HOURS; hour++) {
       const [x, y] = point(R * LABEL_RADIUS, hour * 15 + 7.5);
@@ -461,10 +425,10 @@ class CameThermoScheduleCard extends HTMLElement {
       );
     }
 
-    // 5. "Now" marker on today's dial.
+    // 4. "Now" marker on today's dial.
     if (day === today) {
       const now = new Date();
-      const angle = (now.getHours() * 4 + Math.floor(now.getMinutes() / 15)) * DEG;
+      const angle = now.getHours() * 15 + Math.floor(now.getMinutes() / 15) * 3.75;
       const [x0, y0] = point(R, angle);
       const [x1, y1] = point(R * 1.05, angle);
       parts.push(
@@ -472,7 +436,7 @@ class CameThermoScheduleCard extends HTMLElement {
       );
     }
 
-    // 6. Centre: day name with ‹ › navigation, like the app.
+    // 5. Centre: day name with ‹ › navigation, like the app.
     const index = DAYS.findIndex(([key]) => key === day);
     const previous = DAYS[(index + DAYS.length - 1) % DAYS.length][0];
     const next = DAYS[(index + 1) % DAYS.length][0];
@@ -483,13 +447,7 @@ class CameThermoScheduleCard extends HTMLElement {
       `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">${
         this._copyOpen ? "× close" : "⧉ copy"
       }</text>`,
-      `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`,
-      `<text class="center-time" id="center-time" x="${CENTER}" y="${CENTER + 27}">${
-        this._hover ? fmtQuarter(this._hover.quarter) : "00:00 – 24:00"
-      }</text>`,
-      `<text class="center-level" id="center-level" x="${CENTER}" y="${CENTER + 37}">${
-        this._hover ? this._hoverLabel(program) : "tap a cell to paint"
-      }</text>`
+      `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`
     );
 
     return `<svg viewBox="0 0 ${CENTER * 2} ${CENTER * 2}" role="img"
@@ -521,7 +479,6 @@ class CameThermoScheduleCard extends HTMLElement {
       element.addEventListener("click", () => {
         this._day = element.dataset.day;
         this._paint = null;
-        this._hover = null;
         this._render();
       })
     );
@@ -533,7 +490,6 @@ class CameThermoScheduleCard extends HTMLElement {
         const state = this._stateObj();
         this._work = null;
         this._paint = null;
-        this._hover = null;
         if (state) this._loadFromState(state, season);
         this._render();
       })
@@ -565,8 +521,8 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   // -------------------------------------------------------------- interaction
-  /** Slot (quarter of an hour) under the pointer. */
-  _hitFromEvent(event) {
+  /** Hour (0…23) under the pointer. */
+  _hourFromEvent(event) {
     const svg = this.shadowRoot.querySelector("svg");
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
@@ -579,127 +535,65 @@ class CameThermoScheduleCard extends HTMLElement {
     const distance = Math.hypot(dx, dy) / R;
     if (distance < GRID_INNER || distance > 1.05) return null;
     const angle = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
-    return { quarter: Math.floor(angle / DEG) % QUARTERS };
+    return Math.floor(angle / 15) % HOURS;
   }
 
-  _hoverLabel(program) {
-    const quarter = this._hover ? this._hover.quarter : null;
-    if (quarter === null) return "";
-    return program[quarter] > 0 ? "on → off" : "off → on";
-  }
-
-  /** Update the hover highlight and the centre read-out without a re-render. */
-  _updateHover(hit) {
-    this._hover = hit;
-    const root = this.shadowRoot;
-    const hover = root.querySelector("#hover");
-    if (hover) {
-      hover.setAttribute(
-        "d",
-        hit
-          ? sectorPath(
-              R * GRID_INNER,
-              R * 1.005,
-              hit.quarter * DEG + 0.4,
-              (hit.quarter + 1) * DEG - 0.4
-            )
-          : ""
-      );
-    }
+  _hourIsOn(hour) {
     const program = this._work[this._day];
-    const time = root.querySelector("#center-time");
-    const level = root.querySelector("#center-level");
-    if (time) time.textContent = hit ? fmtQuarter(hit.quarter) : "00:00 – 24:00";
-    if (level) {
-      level.textContent = hit ? this._hoverLabel(program) : "tap a cell to paint";
+    const start = hour * QUARTERS_PER_HOUR;
+    for (let index = start; index < start + QUARTERS_PER_HOUR; index++) {
+      if (program[index] > 0) return true;
     }
+    return false;
   }
 
   _pointerDown(event) {
-    const hit = this._hitFromEvent(event);
-    if (!hit) return;
+    const hour = this._hourFromEvent(event);
+    if (hour === null) return;
     event.preventDefault();
-    const program = this._work[this._day];
     this._dragging = true;
-    // Clicking an empty slot switches it on, clicking a filled one clears it;
-    // the whole sweep keeps the direction chosen on the first slot.
-    this._dragOn = program[hit.quarter] === 0;
-    this._paint = hit.quarter;
-    this._hover = hit;
-    this._applyTo(this._dragOn, hit.quarter, hit.quarter);
+    // Clicking an off hour switches it on, clicking an on hour clears it; the
+    // whole sweep keeps the direction chosen on the first hour.
+    this._dragOn = !this._hourIsOn(hour);
+    this._paint = hour;
+    this._applyTo(this._dragOn, hour, hour);
   }
 
   _pointerMove(event) {
-    const hit = this._hitFromEvent(event);
-    if (!hit) {
-      if (this._hover) this._updateHover(null);
-      return;
-    }
-    if (!this._dragging) {
-      if (!this._hover || this._hover.quarter !== hit.quarter) {
-        this._updateHover(hit);
-      }
-      this._paint = hit.quarter;
-      return;
-    }
-    if (hit.quarter === this._paint) return;
-    this._applyTo(this._dragOn, this._paint, hit.quarter);
-    this._paint = hit.quarter;
+    if (!this._dragging) return;
+    const hour = this._hourFromEvent(event);
+    if (hour === null || hour === this._paint) return;
+    this._applyTo(this._dragOn, this._paint, hour);
+    this._paint = hour;
   }
 
-  /** Switch the slots between `from` and `to` (inclusive) on or off. */
+  /** Switch the hours between `from` and `to` (inclusive) on or off. */
   _applyTo(on, from, to) {
     const program = this._work[this._day];
     const value = on ? ON_LEVEL : 0;
     // A jump longer than a couple of hours is a pointer that crossed the 00:00
-    // seam, not a sweep: touch the target slot only.
-    if (Math.abs(to - from) > 8) {
-      program[to] = value;
+    // seam, not a sweep: touch the target hour only.
+    const step = Math.abs(to - from) > 3 ? 0 : to >= from ? 1 : -1;
+    if (step === 0) {
+      this._setHour(program, to, value);
     } else {
-      const step = from <= to ? 1 : -1;
-      for (let index = from; index !== to + step; index += step) {
-        program[(index + QUARTERS) % QUARTERS] = value;
+      for (let hour = from; hour !== to + step; hour += step) {
+        this._setHour(program, (hour + HOURS) % HOURS, value);
       }
     }
     this._dirty = true;
     this._render();
   }
 
-  _copyRowHtml(day) {
-    const index = DAYS.findIndex(([key]) => key === day);
-    const others = DAYS.filter(([key]) => key !== day);
-    const target = this._copyTarget && this._copyTarget !== day
-      ? this._copyTarget
-      : DAYS[(index + 1) % DAYS.length][0];
-    const option = (value, label) =>
-      `<option value="${value}"${value === target ? " selected" : ""}>${label}</option>`;
-    return `<div class="copyrow">
-      <span class="muted">Copy ${(DAYS[index] || DAYS[0])[1]} to</span>
-      <select data-input="copy-target">
-        ${others.map(([key, label]) => option(key, label)).join("")}
-        ${option("weekdays", "Mon – Fri")}
-        ${option("weekend", "Sat + Sun")}
-        ${option("all", "all days")}
-      </select>
-      <button class="btn primary" data-action="copy-do">Copy</button>
-      <button class="btn" data-action="copy-cancel">×</button>
-    </div>`;
-  }
-
-  _copyTargets(value) {
-    if (value === "weekdays") return DAYS.slice(0, 5).map(([key]) => key);
-    if (value === "weekend") return ["sat", "sun"];
-    if (value === "all") return DAYS.map(([key]) => key);
-    return [value];
+  _setHour(program, hour, value) {
+    const start = hour * QUARTERS_PER_HOUR;
+    for (let index = start; index < start + QUARTERS_PER_HOUR; index++) {
+      program[index] = value;
+    }
   }
 
   _action(action) {
     const program = this._work[this._day];
-    if (action === "quarters") {
-      this._quarters = !this._quarters;
-      this._render();
-      return;
-    }
     if (action === "copy") {
       this._copyOpen = !this._copyOpen;
       this._render();
@@ -817,7 +711,6 @@ window.cameThermoSchedule = {
   copyProgram,
   sectorPath,
   bandsFromLevels,
-  arcPath,
   ON_LEVEL,
   OFF_BAND,
   ON_BAND,

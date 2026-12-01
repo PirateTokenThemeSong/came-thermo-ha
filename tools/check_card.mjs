@@ -21,7 +21,6 @@ const {
   copyProgram,
   bandsFromLevels: bands,
   sectorPath,
-  arcPath,
   ON_LEVEL,
   OFF_BAND,
   ON_BAND,
@@ -123,7 +122,6 @@ for (const band of [OFF_BAND, ON_BAND]) {
     assert.ok(!/NaN|Infinity/.test(cell), `non-finite cell at ${quarter}`);
   }
 }
-assert.ok(arcPath(R * 0.5, 0, 15).startsWith("M"));
 
 // 0h is at the top and the dial runs clockwise.
 const start = sectorPath(R * ON_BAND[0], R * ON_BAND[1], 0, 3.75)
