@@ -12,7 +12,8 @@ deliberately simple: **one temperature, on or off**.
   and the outer one orange (**on**, T3 `#ED742E`), so every hour always shows its
   state. Every slot fills its whole grid cell and the grid is drawn on top, so
   the colour lines up with the spokes and circles instead of floating over them;
-- the day name in the middle with `‹ ›` navigation and a **copy** action;
+- the day name in the middle — in your Home Assistant language — with `‹ ›`
+  navigation, a **copy** action and **swipe** support;
 
 The card writes **T3** for every "on" slot and **T0** (off) everywhere else, so
 the program it saves is a plain on/off plan. If the thermostat already holds T1
@@ -21,13 +22,18 @@ the next time you save.
 
 Every cell of the radial is clickable:
 
-- **tap an empty cell** → it switches **on** (T3);
-- **tap a filled cell** → it switches **off** again;
+- **tap an off cell** (grey, inner ring) → the hour switches **on** (T3, orange,
+  outer ring);
+- **tap an on cell** → it switches **off** again;
 - **drag** across cells → switches the whole sweep the way you started: from an
-  empty cell it fills everything, from a filled cell it clears everything;
+  off cell it fills everything, from an on cell it clears everything;
+- **swipe left / right on the hub** (the middle of the dial, inside the numbers)
+  or use `‹ ›` to change day — swiping on the rings paints, it does not change
+  day.
 
-Typing a plain band — `21:00 → 23:00`, **Add** — is still the quickest way to say
-"on from 21:00 to 23:00, then off"; it writes T3 for that range.
+`⧉ copy` in the middle opens a list of the weekdays: tick the days you want and
+press **Copia** / **Copy**. The copy stays local — press **Save** to send it.
+Mistakes are undone by **Reset** (which reloads what the thermostat stores).
 
 **Copy a day:** tap `⧉ copy` in the middle of the dial and the card asks
 `Copy Tue to …` with a picker — another weekday, `Mon – Fri`, `Sat + Sun` or
@@ -73,10 +79,14 @@ season: winter                 # optional, default: the season in force
 (`sensor.<device>_weekly_schedule`). It carries the raw programs and the decoded
 bands, so the card works without touching the cloud itself.
 
+The card always edits the season in force (`winter` while the thermostat is
+heating, `summer` while it is cooling) — there is no season switch, the phone app
+and the `Season` select own that.
+
 ## Colours
 
-The default palette is the one measured on the app. The card uses two of them —
-the "on" colour (T3) and the grey for "off":
+The default palette is the one measured on the app. The card only uses two
+colours — "on" (T3) and the grey for "off":
 
 ```yaml
 type: custom:came-thermo-schedule-card
@@ -100,15 +110,14 @@ slot always covers exactly one cell and the two rings are the same size.
 
 ## Good to know
 
-- The thermostat stores the program **per season**; the chips at the top switch
-  between `Winter` and `Summer`. The device only follows the program of the
-  season in force, and only while its mode is `auto`.
+- The device only follows the program of the season **in force**, and only while
+  its mode is `auto`.
 - The dial edits whole hours: an hour is *on* as soon as one of its four quarter
   hours is on, and switching it on writes all four (the device itself works in
   15 minute steps, so a program set from the phone app can still be finer than
   what this card shows).
 - Saving sends one service call per group of days sharing the same bands, so
-  "copy to all days" is a single write.
+  copying a day onto several days is still a single write.
 - Writes are re-read by the integration: if the card snaps back to what it was,
   the device rejected the program. See
   [Troubleshooting](troubleshooting.md#the-weekly-program-does-not-stick).

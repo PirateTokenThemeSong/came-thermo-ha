@@ -85,12 +85,6 @@ const STYLES = `
   }
   .head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; }
   .title { font-size: 1rem; font-weight: 500; color: var(--ctr-text); flex: 1 1 auto; }
-  .chip {
-    border: 1px solid rgba(255, 255, 255, 0.22); background: none; color: var(--ctr-label);
-    border-radius: 999px; padding: 1px 9px; font-size: 0.72rem; cursor: pointer;
-    font-family: inherit; line-height: 1.7;
-  }
-  .chip[aria-pressed="true"] { color: var(--ctr-text); border-color: var(--ctr-accent); }
   .dial { width: 100%; max-width: 330px; margin: 0 auto; touch-action: none; user-select: none; }
   svg { width: 100%; height: auto; display: block; }
   .grid { fill: none; stroke: var(--ctr-grid); stroke-width: 0.55; }
@@ -100,15 +94,35 @@ const STYLES = `
   .day-sub { fill: var(--ctr-accent); font-size: 7px; text-anchor: middle; cursor: pointer; font-family: inherit; }
   .nav { fill: var(--ctr-text); font-size: 12px; text-anchor: middle; cursor: pointer; }
   .now { stroke: var(--ctr-text); stroke-width: 1.2; stroke-linecap: round; opacity: 0.55; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
-  .legend { display: flex; align-items: center; gap: 18px; margin: 6px 0 2px; font-size: 0.82rem; }
-  .legend .item { display: flex; align-items: center; gap: 6px; }
-  .legend .temp { font-variant-numeric: tabular-nums; }
-  .form { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-  .copyrow {
-    display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;
-    padding: 6px; border: 1px dashed rgba(255, 255, 255, 0.22); border-radius: 8px;
+  .backdrop {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.55); padding: 16px;
   }
+  .sheet {
+    width: min(330px, 100%); max-height: 90vh; overflow: auto;
+    background: var(--ctr-bg); color: var(--ctr-text);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--ha-card-border-radius, 12px); padding: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  .sheet-title { font-size: 0.95rem; font-weight: 500; margin-bottom: 10px; }
+  .sheet-days { display: flex; flex-direction: column; gap: 2px; }
+  .day-row {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    background: none; border: 1px solid transparent; border-radius: 8px;
+    padding: 7px 8px; color: var(--ctr-text); font-family: inherit;
+    font-size: 0.88rem; cursor: pointer; text-align: left;
+  }
+  .day-row:hover { background: rgba(255, 255, 255, 0.06); }
+  .day-row[aria-pressed="true"] { border-color: var(--ctr-accent); }
+  .day-row[disabled] { opacity: 0.45; cursor: default; }
+  .day-row .check {
+    width: 14px; flex: 0 0 auto; color: var(--ctr-accent); font-size: 0.8rem;
+  }
+  .day-row .label { flex: 1 1 auto; }
+  .day-row .hint { color: var(--ctr-label); font-size: 0.72rem; }
+  .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
   input[type="time"] {
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 8px; color: var(--ctr-text); padding: 4px 6px; font-size: 0.78rem;
@@ -121,8 +135,7 @@ const STYLES = `
   }
   .btn.primary { background: var(--ctr-accent); border-color: var(--ctr-accent); color: #0b2233; font-weight: 500; }
   .btn:disabled { opacity: 0.4; cursor: default; }
-  .footer { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-  .grow { flex: 1 1 auto; }
+  .footer { display: flex; gap: 6px; align-items: center; margin-top: 8px; justify-content: flex-end; }
   .muted { color: var(--ctr-label); font-size: 0.74rem; }
   .error { color: var(--error-color, #ff8a80); font-size: 0.74rem; }
 `;
@@ -136,16 +149,40 @@ const point = (radius, angle) => [
 
 const fmt = (value) => Number(value.toFixed(2));
 
+// The handful of words the card needs, in the languages it is likely to meet.
+const STRINGS = {
+  en: { copy: "Copy", copyTo: "Copy {day} to", cancel: "Cancel", reset: "Reset", save: "Save", current: "current", action: "copy" },
+  it: { copy: "Copia", copyTo: "Copia {day} in", cancel: "Annulla", reset: "Reimposta", save: "Salva", current: "attuale", action: "copia" },
+  es: { copy: "Copiar", copyTo: "Copiar {day} en", cancel: "Cancelar", reset: "Restablecer", save: "Guardar", current: "actual", action: "copiar" },
+  fr: { copy: "Copier", copyTo: "Copier {day} vers", cancel: "Annuler", reset: "Réinitialiser", save: "Enregistrer", current: "actuel", action: "copier" },
+  de: { copy: "Kopieren", copyTo: "{day} kopieren nach", cancel: "Abbrechen", reset: "Zurücksetzen", save: "Speichern", current: "aktuell", action: "kopieren" },
+};
+
+function stringsFor(language) {
+  const code = String(language || "en").slice(0, 2).toLowerCase();
+  return { ...STRINGS.en, ...(STRINGS[code] || {}) };
+}
+
+/**
+ * Short weekday name in the user's language, e.g. ``Mon`` / ``Lun``.
+ * ``Intl`` with a fixed date per weekday keeps the card free of translations.
+ */
+function dayLabel(index, language) {
+  const [year, month, day] = [2024, 0, 1 + index];
+  try {
+    const text = new Intl.DateTimeFormat(language || "en", {
+      weekday: "short",
+    }).format(new Date(Date.UTC(year, month, day)));
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  } catch (err) {
+    return DAYS[index][1];
+  }
+}
+
 const fmtQuarter = (quarter) => {
   const hour = Math.floor(quarter / 4);
   const minute = (quarter % 4) * 15;
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-};
-
-const parseTime = (value) => {
-  const [hour, minute] = String(value || "").split(":").map(Number);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
-  return hour * 4 + Math.floor(minute / 15);
 };
 
 const emptyDay = () => new Array(QUARTERS).fill(0);
@@ -247,10 +284,10 @@ class CameThermoScheduleCard extends HTMLElement {
     this._error = "";
     this._paint = null;
     this._dragging = false;
-    this._start = "21:00";
-    this._end = "23:00";
+    this._swipe = null;
     this._copyOpen = false;
-    this._copyTarget = null;
+    this._copySelected = new Set();
+    this._language = "en";
     this._dragOn = true;
     this._rendered = false;
     this._signature = "";
@@ -319,11 +356,6 @@ class CameThermoScheduleCard extends HTMLElement {
     this._error = "";
   }
 
-  _levels() {
-    const state = this._stateObj();
-    return (state && state.attributes.levels) || {};
-  }
-
   // ------------------------------------------------------------------- render
   _render() {
     if (!this.shadowRoot) return;
@@ -337,37 +369,24 @@ class CameThermoScheduleCard extends HTMLElement {
     }
     if (!this._work) this._loadFromState(state, this._season || "winter");
 
-    const levels = this._levels();
     const today = state.attributes.today;
     const day = this._day || today || "mon";
     const program = this._work[day] || emptyDay();
-    const season = this._season;
+    this._language = (this._hass && this._hass.language) || "en";
+    const t = stringsFor(this._language);
 
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <ha-card>
-        <div class="head">
-          <div class="title">${title}</div>
-          <button class="chip" data-season="winter" aria-pressed="${season === "winter"}">Winter</button>
-          <button class="chip" data-season="summer" aria-pressed="${season === "summer"}">Summer</button>
-        </div>
+        <div class="head"><div class="title">${title}</div></div>
         <div class="dial">${this._dialSvg(program, day, today)}</div>
-        ${this._legendHtml(levels)}
-        <div class="form">
-          <input type="time" value="${this._start}" step="900" data-input="start">
-          <span class="muted">→</span>
-          <input type="time" value="${this._end}" step="900" data-input="end">
-          <button class="btn" data-action="add-band">Add</button>
-        </div>
-        ${this._copyOpen ? this._copyRowHtml(day) : ""}
         ${this._error ? `<div class="error">${this._error}</div>` : ""}
         <div class="footer">
-          <button class="btn" data-action="clear">Clear</button>
-          <span class="grow"></span>
-          <button class="btn" data-action="reset" ${this._dirty ? "" : "disabled"}>Reset</button>
-          <button class="btn primary" data-action="save" ${this._dirty ? "" : "disabled"}>Save</button>
+          <button class="btn" data-action="reset" ${this._dirty ? "" : "disabled"}>${t.reset}</button>
+          <button class="btn primary" data-action="save" ${this._dirty ? "" : "disabled"}>${t.save}</button>
         </div>
-      </ha-card>`;
+      </ha-card>
+      ${this._copyOpen ? this._copyPopupHtml(day) : ""}`;
     this._signature = this._stateSignature();
     this._rendered = true;
     this._bind();
@@ -375,6 +394,7 @@ class CameThermoScheduleCard extends HTMLElement {
 
   _dialSvg(program, day, today) {
     const parts = [];
+    const t = stringsFor(this._language);
 
     // 1. One cell per hour: an hour is on as soon as one of its quarters is on.
     //    The cell fills its whole grid cell with a butt-ended sector, so the
@@ -440,13 +460,11 @@ class CameThermoScheduleCard extends HTMLElement {
     const index = DAYS.findIndex(([key]) => key === day);
     const previous = DAYS[(index + DAYS.length - 1) % DAYS.length][0];
     const next = DAYS[(index + 1) % DAYS.length][0];
-    const label = (DAYS[index] || DAYS[0])[1].toUpperCase();
+    const label = dayLabel(index, this._language).toUpperCase();
     parts.push(
       `<text class="nav" data-day="${previous}" x="${fmt(CENTER - R * 0.36)}" y="${CENTER + 4}">‹</text>`,
       `<text class="day-name" x="${CENTER}" y="${CENTER + 1}">${label}</text>`,
-      `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">${
-        this._copyOpen ? "× close" : "⧉ copy"
-      }</text>`,
+      `<text class="day-sub" data-action="copy" x="${CENTER}" y="${CENTER + 13}">⧉ ${t.action}</text>`,
       `<text class="nav" data-day="${next}" x="${fmt(CENTER + R * 0.36)}" y="${CENTER + 4}">›</text>`
     );
 
@@ -455,69 +473,54 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   /** Legend of the two rings: on (T3) and off. */
-  _legendHtml(levels) {
-    const state = this._stateObj();
-    const active = !state || state.attributes.season === this._season;
-    const temperature = active ? levels[`T${ON_LEVEL}`] : null;
-    const amount = temperature != null ? `${temperature}°` : "–";
-    return `<div class="legend">
-        <span class="item" style="color:${COLORS[ON_LEVEL]}">
-          <span class="dot" style="background:${COLORS[ON_LEVEL]}"></span>
-          <span class="name">T${ON_LEVEL}</span>
-          <span class="temp">${amount}</span>
-        </span>
-        <span class="item" style="color:${COLORS[0]}">
-          <span class="dot" style="background:${COLORS[0]}"></span>
-          <span class="name">off</span>
-        </span>
-      </div>`;
-  }
-
   _bind() {
     const root = this.shadowRoot;
     root.querySelectorAll("[data-day]").forEach((element) =>
-      element.addEventListener("click", () => {
-        this._day = element.dataset.day;
-        this._paint = null;
-        this._render();
-      })
-    );
-    root.querySelectorAll("[data-season]").forEach((element) =>
-      element.addEventListener("click", () => {
-        const season = element.dataset.season;
-        if (season === this._season) return;
-        if (this._dirty && !window.confirm("Discard the unsaved changes?")) return;
-        const state = this._stateObj();
-        this._work = null;
-        this._paint = null;
-        if (state) this._loadFromState(state, season);
-        this._render();
-      })
+      element.addEventListener("click", () => this._goToDay(element.dataset.day))
     );
     root.querySelectorAll("[data-action]").forEach((element) =>
-      element.addEventListener("click", () => this._action(element.dataset.action))
-    );
-    root.querySelectorAll("[data-input]").forEach((element) =>
-      element.addEventListener("change", () => {
-        if (element.dataset.input === "start") this._start = element.value;
-        if (element.dataset.input === "end") this._end = element.value;
-        if (element.dataset.input === "copy-target") {
-          this._copyTarget = element.value;
-        }
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this._action(element.dataset.action);
       })
     );
+    root.querySelectorAll("[data-copy-day]").forEach((element) =>
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const day = element.dataset.copyDay;
+        if (this._copySelected.has(day)) this._copySelected.delete(day);
+        else this._copySelected.add(day);
+        this._render();
+      })
+    );
+    const sheet = root.querySelector(".sheet");
+    if (sheet) {
+      // Clicks inside the dialog must not reach the backdrop (which closes it).
+      sheet.addEventListener("click", (event) => event.stopPropagation());
+    }
 
     const svg = root.querySelector("svg");
     if (svg) {
       svg.addEventListener("pointerdown", (event) => this._pointerDown(event));
       svg.addEventListener("pointermove", (event) => this._pointerMove(event));
-      svg.addEventListener("pointerup", () => {
-        this._dragging = false;
-      });
-      svg.addEventListener("pointerleave", () => {
-        this._dragging = false;
-      });
+      svg.addEventListener("pointerup", (event) => this._pointerUp(event));
+      svg.addEventListener("pointerleave", () => this._endGesture());
+      svg.addEventListener("pointercancel", () => this._endGesture());
     }
+  }
+
+  /** Step to another day (used by the ‹ › arrows and by swiping the hub). */
+  _goToDay(day) {
+    if (!DAYS.some(([key]) => key === day) || day === this._day) return;
+    this._day = day;
+    this._paint = null;
+    this._render();
+  }
+
+  _stepDay(offset) {
+    const keys = DAYS.map(([key]) => key);
+    const index = Math.max(0, keys.indexOf(this._day));
+    this._goToDay(keys[(index + offset + keys.length) % keys.length]);
   }
 
   // -------------------------------------------------------------- interaction
@@ -538,6 +541,27 @@ class CameThermoScheduleCard extends HTMLElement {
     return Math.floor(angle / 15) % HOURS;
   }
 
+  /** True when the pointer is inside the hub (no hour cell there). */
+  _insideHub(event) {
+    const svg = this.shadowRoot.querySelector("svg");
+    if (!svg) return false;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return false;
+    const size = CENTER * 2;
+    const x = ((event.clientX - rect.left) / rect.width) * size;
+    const y = ((event.clientY - rect.top) / rect.height) * size;
+    return Math.hypot(x - CENTER, y - CENTER) / R < GRID_INNER;
+  }
+
+  _pointerUp(event) {
+    this._endGesture();
+  }
+
+  _endGesture() {
+    this._dragging = false;
+    this._swipe = null;
+  }
+
   _hourIsOn(hour) {
     const program = this._work[this._day];
     const start = hour * QUARTERS_PER_HOUR;
@@ -549,7 +573,13 @@ class CameThermoScheduleCard extends HTMLElement {
 
   _pointerDown(event) {
     const hour = this._hourFromEvent(event);
-    if (hour === null) return;
+    if (hour === null) {
+      // The hub (inside the numbers) is not a cell: use it to swipe days.
+      if (this._insideHub(event)) {
+        this._swipe = { x: event.clientX, y: event.clientY, done: false };
+      }
+      return;
+    }
     event.preventDefault();
     this._dragging = true;
     // Clicking an off hour switches it on, clicking an on hour clears it; the
@@ -560,6 +590,15 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   _pointerMove(event) {
+    if (this._swipe) {
+      const dx = event.clientX - this._swipe.x;
+      const dy = event.clientY - this._swipe.y;
+      if (!this._swipe.done && Math.abs(dx) > 40 && Math.abs(dy) < 45) {
+        this._swipe.done = true;
+        this._stepDay(dx < 0 ? 1 : -1);
+      }
+      return;
+    }
     if (!this._dragging) return;
     const hour = this._hourFromEvent(event);
     if (hour === null || hour === this._paint) return;
@@ -593,9 +632,9 @@ class CameThermoScheduleCard extends HTMLElement {
   }
 
   _action(action) {
-    const program = this._work[this._day];
     if (action === "copy") {
-      this._copyOpen = !this._copyOpen;
+      this._copyOpen = true;
+      this._copySelected = new Set([this._nextDay()]);
       this._render();
       return;
     }
@@ -605,18 +644,10 @@ class CameThermoScheduleCard extends HTMLElement {
       return;
     }
     if (action === "copy-do") {
-      const select = this.shadowRoot.querySelector('[data-input="copy-target"]');
-      const target = (select && select.value) || this._copyTarget || "all";
-      copyProgram(this._work, this._day, this._copyTargets(target));
-      this._copyTarget = target;
+      copyProgram(this._work, this._day, [...this._copySelected]);
       this._copyOpen = false;
+      this._copySelected = new Set();
       this._error = "";
-      this._dirty = true;
-      this._render();
-      return;
-    }
-    if (action === "clear") {
-      this._work[this._day] = emptyDay();
       this._dirty = true;
       this._render();
       return;
@@ -628,33 +659,43 @@ class CameThermoScheduleCard extends HTMLElement {
       this._render();
       return;
     }
-    if (action === "add-band") {
-      this._addBand();
-      return;
-    }
     if (action === "save") this._save();
   }
 
-  _addBand() {
-    const root = this.shadowRoot;
-    const start = parseTime(root.querySelector('[data-input="start"]').value);
-    const rawEnd = parseTime(root.querySelector('[data-input="end"]').value);
-    const end = rawEnd === 0 ? QUARTERS : rawEnd; // 00:00 as end = midnight
-    if (start === null || end === null) {
-      this._error = "Pick a start and an end time.";
-      this._render();
-      return;
-    }
-    if (end <= start) {
-      this._error = "The band has to end after it starts.";
-      this._render();
-      return;
-    }
-    const program = this._work[this._day];
-    for (let quarter = start; quarter < end; quarter++) program[quarter] = ON_LEVEL;
-    this._error = "";
-    this._dirty = true;
-    this._render();
+  _nextDay() {
+    const keys = DAYS.map(([key]) => key);
+    const index = Math.max(0, keys.indexOf(this._day));
+    return keys[(index + 1) % keys.length];
+  }
+
+  /** Modal with one row per weekday: copy this day onto the selected ones. */
+  _copyPopupHtml(source) {
+    const t = stringsFor(this._language);
+    const index = DAYS.findIndex(([key]) => key === source);
+    const rows = DAYS.map(([key], position) => {
+      const selected = this._copySelected.has(key);
+      const current = key === source;
+      return `<button class="day-row" data-copy-day="${key}"
+        aria-pressed="${selected}" ${current ? "disabled" : ""}>
+        <span class="check">${selected ? "✓" : ""}</span>
+        <span class="label">${dayLabel(position, this._language)}</span>
+        ${current ? `<span class="hint">${t.current}</span>` : ""}
+      </button>`;
+    }).join("");
+    return `<div class="backdrop" data-action="copy-cancel">
+      <div class="sheet">
+        <div class="sheet-title">${t.copyTo.replace(
+          "{day}",
+          dayLabel(index, this._language)
+        )}</div>
+        <div class="sheet-days">${rows}</div>
+        <div class="sheet-actions">
+          <button class="btn" data-action="copy-cancel">${t.cancel}</button>
+          <button class="btn primary" data-action="copy-do"
+            ${this._copySelected.size ? "" : "disabled"}>${t.copy}</button>
+        </div>
+      </div>
+    </div>`;
   }
 
   _save() {
